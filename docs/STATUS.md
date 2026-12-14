@@ -9,8 +9,8 @@
 - Ручные GUI-проверки на живом `/Applications/CliCla.app` (FDA, `NativeNotifier`, Developer ID нотаризация).
 
 ## Открытые риски и ограничения
-- **APFS-клоны (`cp -c`, `pnpm`, слои VM):** `getattrlistbulk` (`ATTR_FILE_ALLOCSIZE`) дедуплицирует хардлинки (`ATTR_CMN_FILEID`) и sparse-файлы, но без пофайлового `F_LOG2PHYS_EXT` не различает APFS-клоны — оценки помечаются `~`.
-- **Root-уровень (`/Library/LaunchDaemons`, системные `.pkg`-хвосты):** v1.x работает в user-space + Full Disk Access; привилегированный XPC helper (`SMAppService`) отложен до отдельной спеки.
+- **Root-уровень (`/Library/LaunchDaemons`, системные `.pkg`-хвосты):** v1.x работает в user-space + Full Disk Access; привилегированный XPC helper (`SMAppService.daemon`) отложен до подключения Apple Developer ID.
+- **Нотаризация Gatekeeper:** в CI сборка подписывается Ed25519 для встроенного обновляльщика; Apple Developer ID + `notarytool` подключаются после добавления сертификата.
 
 ## Незакрытые ручные проверки
 - [ ] Выдать `/Applications/CliCla.app` **Full Disk Access** в Системных настройках macOS и убедиться, что баннер FDA исчез.
@@ -19,5 +19,5 @@
 - [ ] Прогнать `./scripts/sign-and-notarize.sh` с сертификатом Developer ID Application.
 
 ## Следующие шаги
-1. Проверить в GUI ручные чек-листы (FDA, AI-триаж, `NativeNotifier`, переключение языка RU/EN).
-2. При подготовке v1.6.0 — оценить необходимость привилегированного XPC helper (`SMAppService`) и поддержки пофайлового `F_LOG2PHYS_EXT` для APFS-клонов.
+1. Проверить в GUI ручные чек-листы (FDA, AI-триаж, `NativeNotifier`, `Space Lens`, `Duplicates`, `AI Models`, `VM Manager`, переключение RU/EN).
+2. При получении сертификата Apple Developer ID — добавить нотаризацию в `.github/workflows/release.yml` и оценить необходимость привилегированного XPC helper (`SMAppService.daemon`).

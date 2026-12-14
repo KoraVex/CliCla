@@ -403,6 +403,16 @@ public final class CleanerViewModel {
         selectedFindings.reduce(0) { $0 + $1.estimatedBytes }
     }
 
+    public var liveSafeReclaimableBytes: Int64 {
+        findings.filter { $0.risk == .safe && !$0.isBlockedBySafety }
+            .reduce(0) { $0 + $1.estimatedBytes }
+    }
+
+    public var liveTotalReclaimableBytes: Int64 {
+        findings.filter { $0.risk != .personal && !$0.isBlockedBySafety }
+            .reduce(0) { $0 + $1.estimatedBytes }
+    }
+
     public func findings(for risk: RiskLevel) -> [Finding] {
         findings.filter { $0.risk == risk }
     }

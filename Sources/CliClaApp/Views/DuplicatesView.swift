@@ -155,6 +155,14 @@ struct DuplicatesView: View {
                                     Spacer()
 
                                     Button {
+                                        vm.quickLook(path: file.path)
+                                    } label: {
+                                        Image(systemName: "eye")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help(t("Быстрый просмотр (Quick Look)", "Quick Look"))
+
+                                    Button {
                                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file.path)])
                                     } label: {
                                         Image(systemName: "folder")

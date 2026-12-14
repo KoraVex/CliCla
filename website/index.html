@@ -115,9 +115,9 @@
       </div>
       <nav>
         <a href="#pipeline">Architecture</a>
-        <a href="#privacy">Privacy</a>
         <a href="#compare">Compare</a>
         <a href="#cli">CLI</a>
+        <a href="https://github.com/KoraVex/CliCla">GitHub</a>
       </nav>
     </header>
 
@@ -129,7 +129,7 @@
         CliCla combines a deterministic POSIX scanner with a privacy-first AI triage for the gray zone.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="../build/CliCla-1.3.0.dmg">Download CliCla v1.3.0 (.dmg)</a>
+        <a class="btn btn-primary" href="https://github.com/KoraVex/CliCla/releases/latest">Download CliCla v1.8.0</a>
         <a class="btn btn-secondary" href="#pipeline">Explore 6-Stage Pipeline</a>
       </div>
       <div class="meta-line">Zero Electron • Zero external packages • Dry-Run enabled by default</div>
@@ -218,15 +218,18 @@
     <section id="cli">
       <h2>Built for power users too: <code>clicla</code> CLI</h2>
       <p class="section-sub">Every core capability is scriptable, auditable, and Dry-Run safe.</p>
-      <pre><code>$ clicla scan               # Read-only audit + 3 honest APFS metrics
-$ clicla payload-preview    # Inspect byte-exact sanitized JSON before AI
-$ clicla apps               # List apps + all CFBundleIdentifier Library tails
-$ clicla diff               # Show folders that grew since last SQLite snapshot
-$ clicla export-script      # Generate a reviewable bash script</code></pre>
+      <pre><code>$ brew install --cask KoraVex/tap/clicla
+$ clicla scan               # Read-only audit + 3 honest APFS metrics
+$ clicla large 100          # Large &amp; old files (100% local)
+$ clicla duplicates         # 3-stage SHA-256 exact duplicates
+$ clicla projects           # Stale node_modules, target, .venv, .build, Pods
+$ clicla models             # Per-model Ollama, LM Studio &amp; HuggingFace manager
+$ clicla vms                # Parallels, UTM, VMware, VirtualBox, Tart &amp; Docker
+$ clicla doctor             # Environment, FDA, cache &amp; version diagnostics</code></pre>
     </section>
 
     <footer>
-      CliCla v1.3.0 • Built natively in Swift 6 &amp; SwiftUI for macOS 14+
+      CliCla v1.8.0 • Built natively in Swift 6 &amp; SwiftUI for macOS 14+ • <a href="https://github.com/KoraVex/CliCla" style="color: inherit;">github.com/KoraVex/CliCla</a>
     </footer>
   </div>
 </body>

@@ -22,7 +22,7 @@ struct CliClaMacApp: App {
                 if let report = vm.report {
                     Text("\(L10n.t("Свободно", "Free", lang: vm.language)): \(ByteFormat.string(report.metrics.availableBytes))")
                         .font(.headline)
-                    Text("\(L10n.t("К очистке (A)", "Safe to clean (A)", lang: vm.language)): \(ByteFormat.string(report.safeReclaimableBytes, approximate: true))")
+                    Text("\(L10n.t("К очистке (A)", "Safe to clean (A)", lang: vm.language)): \(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true))")
                         .font(.caption)
                 } else {
                     Text(L10n.t("CliCla — аудит диска", "CliCla — Disk Audit", lang: vm.language))
@@ -32,11 +32,11 @@ struct CliClaMacApp: App {
                 Button(L10n.t("Запустить аудит", "Run Disk Audit", lang: vm.language)) {
                     Task { await vm.runScan() }
                 }
-                if let report = vm.report, report.safeReclaimableBytes > 0 {
+                if vm.report != nil && vm.liveSafeReclaimableBytes > 0 {
                     Button(
                         vm.isDryRun
                             ? L10n.t("Dry-Run: очистить Группу A", "Dry-Run: Clean Group A", lang: vm.language)
-                            : L10n.t("Очистить Группу A (\(ByteFormat.string(report.safeReclaimableBytes, approximate: true)))", "Clean Group A (\(ByteFormat.string(report.safeReclaimableBytes, approximate: true)))", lang: vm.language)
+                            : L10n.t("Очистить Группу A (\(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true)))", "Clean Group A (\(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true)))", lang: vm.language)
                     ) {
                         NSApplication.shared.activate(ignoringOtherApps: true)
                         vm.triggerQuickSafeClean()

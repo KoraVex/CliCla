@@ -11,6 +11,11 @@ swift test
 # CLI-прогон аудита и диагностики (read-only)
 swift run clicla doctor
 swift run clicla scan
+swift run clicla large 100
+swift run clicla duplicates
+swift run clicla projects
+swift run clicla models
+swift run clicla vms
 swift run clicla agents
 swift run clicla payload-preview
 ```
@@ -47,3 +52,4 @@ CliCla распространяется напрямую через DMG вне M
 ## CI/CD и публикация на GitHub
 - `.github/workflows/ci.yml` — проверяет `bash -n`, лимиты `project-docs`, `swift test` и release-сборку на `macos-15`.
 - `.github/workflows/release.yml` — при теге `v*` проверяет наличие `## [X.Y.Z]` в `CHANGELOG.md`, собирает `CliCla.zip`, `.sha256`, подписывает `.sig` (при наличии `RELEASE_SIGNING_PRIVATE_KEY`) и публикует релиз вместе с однокомандным установщиком `scripts/install-app.sh`.
+- Homebrew Cask tap: `KoraVex/homebrew-tap` (`brew install --cask KoraVex/tap/clicla`).

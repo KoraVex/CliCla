@@ -45,14 +45,14 @@ struct DashboardView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if let report = vm.report, report.safeReclaimableBytes > 0 {
+            if vm.report != nil && vm.liveSafeReclaimableBytes > 0 {
                 Button {
                     vm.triggerQuickSafeClean()
                 } label: {
                     Label(
                         vm.isDryRun
                             ? t("Dry-Run: Группа A", "Dry-Run: Group A")
-                            : t("Очистить A (\(ByteFormat.string(report.safeReclaimableBytes, approximate: true)))", "Clean Safe (\(ByteFormat.string(report.safeReclaimableBytes, approximate: true)))"),
+                            : t("Очистить A (\(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true)))", "Clean Safe (\(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true)))"),
                         systemImage: "sparkles"
                     )
                 }
@@ -130,8 +130,8 @@ struct DashboardView: View {
             )
             metricCard(
                 title: L10n.t("Потенциал очистки", "Reclaimable Space", lang: vm.language),
-                value: ByteFormat.string(report.totalReclaimableBytes, approximate: true),
-                subtitle: "\(L10n.t("Безопасно (A)", "Safe (A)", lang: vm.language)): \(ByteFormat.string(report.safeReclaimableBytes, approximate: true))",
+                value: ByteFormat.string(vm.liveTotalReclaimableBytes, approximate: true),
+                subtitle: "\(L10n.t("Безопасно (A)", "Safe (A)", lang: vm.language)): \(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true))",
                 color: .green,
                 icon: "sparkles"
             )
@@ -201,7 +201,7 @@ struct DashboardView: View {
 
     private func storageBarCard(_ report: ScanReport) -> some View {
         let total = max(Int64(1), report.metrics.totalBytes)
-        let safeBytes = report.safeReclaimableBytes
+        let safeBytes = vm.liveSafeReclaimableBytes
         let reviewBytes = vm.findings(for: .review).reduce(Int64(0)) { $0 + $1.estimatedBytes }
         let grayBytes = report.grayZoneNodes.reduce(Int64(0)) { $0 + $1.allocatedBytes }
         let purgeable = report.metrics.purgeableBytes
