@@ -10,7 +10,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
     exit 1
 fi
 
-REPO="${CLICLA_REPO:-}"
+REPO="${CLICLA_REPO:-KoraVex/CliCla}"
 if [[ -z "${REPO}" ]]; then
     echo "[!] Set CLICLA_REPO=\"owner/clicla\" before running install-app.sh." >&2
     exit 1

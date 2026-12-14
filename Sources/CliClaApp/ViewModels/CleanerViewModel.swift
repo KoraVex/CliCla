@@ -107,7 +107,9 @@ public final class CleanerViewModel {
     public init() {
         self.diskMonitor = DiskMonitor(cacheStore: orchestrator.cacheStore)
         self.sourceRepoPath = UserDefaults.standard.string(forKey: Self.sourceRepoPathKey) ?? ""
-        self.githubRepoSlug = UserDefaults.standard.string(forKey: Self.githubRepoSlugKey) ?? ""
+        let savedSlug = UserDefaults.standard.string(forKey: Self.githubRepoSlugKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.githubRepoSlug = savedSlug.isEmpty ? GitHubReleaseUpdater.defaultRepoSlug : savedSlug
         if let raw = UserDefaults.standard.string(forKey: Self.languageKey),
            let savedLang = AppLanguage(rawValue: raw) {
             self.language = savedLang

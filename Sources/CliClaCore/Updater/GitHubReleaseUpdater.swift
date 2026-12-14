@@ -42,9 +42,14 @@ public enum GitHubUpdateStatus: Sendable, Equatable {
 /// (never offering a rollback when disk is already newer than launch-time memory),
 /// with SHA-256 and optional Ed25519 signature verification (`CryptoKit`).
 public final class GitHubReleaseUpdater: Sendable {
+    public static let defaultRepoSlug = "KoraVex/CliCla"
+    public static let defaultTrustedPublicKeysBase64: [String] = [
+        "HfTqIW30gePUa7MtAjCkVVJqXKF0SJj0MjGaFGBYLkU="
+    ]
+
     public let trustedPublicKeysBase64: [String]
 
-    public init(trustedPublicKeysBase64: [String] = []) {
+    public init(trustedPublicKeysBase64: [String] = GitHubReleaseUpdater.defaultTrustedPublicKeysBase64) {
         self.trustedPublicKeysBase64 = trustedPublicKeysBase64
     }
 
