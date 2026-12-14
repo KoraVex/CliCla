@@ -6,18 +6,25 @@ struct UpdateSheetView: View {
     @Bindable var vm: CleanerViewModel
     @Environment(\.dismiss) private var dismiss
 
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: vm.language)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Обновления CliCla")
+                    Text(t("Обновления CliCla", "CliCla Updates"))
                         .font(.title2.bold())
-                    Text("Запущена: v\(CliClaVersion.runningVersion()) • Установлена в /Applications: \(CliClaVersion.installedOnDiskVersion().map { "v\($0)" } ?? "не установлена")")
+                    Text(t(
+                        "Запущена: v\(CliClaVersion.runningVersion()) • Установлена в /Applications: \(CliClaVersion.installedOnDiskVersion().map { "v\($0)" } ?? "не установлена")",
+                        "Running: v\(CliClaVersion.runningVersion()) • Installed in /Applications: \(CliClaVersion.installedOnDiskVersion().map { "v\($0)" } ?? "not installed")"
+                    ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Закрыть") { dismiss() }
+                Button(t("Закрыть", "Close")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
 
@@ -28,13 +35,16 @@ struct UpdateSheetView: View {
                         .font(.title2)
                         .foregroundStyle(.orange)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Требуется перезапуск")
+                        Text(t("Требуется перезапуск", "Restart Required"))
                             .font(.headline)
-                        Text("В /Applications уже установлена v\(installed), но запущена v\(running).")
+                        Text(t(
+                            "В /Applications уже установлена v\(installed), но запущена v\(running).",
+                            "v\(installed) is already installed in /Applications, while v\(running) is running."
+                        ))
                             .font(.caption)
                     }
                     Spacer()
-                    Button("Перезапустить") {
+                    Button(t("Перезапустить", "Restart")) {
                         vm.relaunchInstalledApp()
                     }
                     .buttonStyle(.borderedProminent)
@@ -44,18 +54,18 @@ struct UpdateSheetView: View {
             }
 
             // 1. Local Repo Updater (update.sh — VPNGuard style)
-            GroupBox("Локальный репозиторий (update.sh — атомарная сборка и перезапуск)") {
+            GroupBox(t("Локальный репозиторий (update.sh — атомарная сборка и перезапуск)", "Local Repository (update.sh — atomic build & relaunch)")) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        TextField("Путь к папке репозитория CliCla", text: $vm.sourceRepoPath)
+                        TextField(t("Путь к папке репозитория CliCla", "Path to local CliCla repository"), text: $vm.sourceRepoPath)
                             .textFieldStyle(.roundedBorder)
-                        Button("Выбрать...") {
+                        Button(t("Выбрать...", "Browse...")) {
                             vm.pickSourceRepoFolder()
                         }
                         Button {
                             Task { await vm.checkLocalRepoUpdate() }
                         } label: {
-                            Label("Проверить", systemImage: "arrow.clockwise")
+                            Label(t("Проверить", "Check"), systemImage: "arrow.clockwise")
                         }
                         .disabled(vm.isCheckingUpdates || vm.isUpdatingApp)
                     }
@@ -66,10 +76,19 @@ struct UpdateSheetView: View {
                                 .foregroundStyle(check.updateAvailable ? .blue : .green)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(check.updateAvailable
-                                     ? "Доступно обновление из репозитория (v\(check.workspaceVersion), commit \(check.headCommit))"
-                                     : "Установлена актуальная сборка (v\(check.workspaceVersion), хэш \(check.currentAppHash))")
+                                     ? t(
+                                         "Доступно обновление из репозитория (v\(check.workspaceVersion), commit \(check.headCommit))",
+                                         "Update available from repository (v\(check.workspaceVersion), commit \(check.headCommit))"
+                                     )
+                                     : t(
+                                         "Установлена актуальная сборка (v\(check.workspaceVersion), хэш \(check.currentAppHash))",
+                                         "Up-to-date build installed (v\(check.workspaceVersion), hash \(check.currentAppHash))"
+                                     ))
                                     .font(.subheadline.weight(.medium))
-                                Text("Установлено: \(check.installedAppHash.isEmpty ? "—" : check.installedAppHash) • Workspace: \(check.currentAppHash)\(check.localDirty ? " • есть локальные правки" : "")")
+                                Text(t(
+                                    "Установлено: \(check.installedAppHash.isEmpty ? "—" : check.installedAppHash) • Workspace: \(check.currentAppHash)\(check.localDirty ? " • есть локальные правки" : "")",
+                                    "Installed: \(check.installedAppHash.isEmpty ? "—" : check.installedAppHash) • Workspace: \(check.currentAppHash)\(check.localDirty ? " • local changes" : "")"
+                                ))
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.secondary)
                             }
@@ -77,7 +96,11 @@ struct UpdateSheetView: View {
                             Button {
                                 Task { await vm.runLocalRepoUpdate(force: !check.updateAvailable) }
                             } label: {
-                                Text(vm.isUpdatingApp ? "Обновляю..." : (check.updateAvailable ? "Обновить и перезапустить" : "Пересобрать"))
+                                Text(
+                                    vm.isUpdatingApp
+                                        ? t("Обновляю...", "Updating...")
+                                        : (check.updateAvailable ? t("Обновить и перезапустить", "Update & Restart") : t("Пересобрать", "Rebuild"))
+                                )
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(vm.isUpdatingApp)
@@ -100,12 +123,12 @@ struct UpdateSheetView: View {
             }
 
             // 2. GitHub Releases Updater
-            GroupBox("GitHub Releases (прямая дистрибуция + SHA-256 / Ed25519)") {
+            GroupBox(t("GitHub Releases (прямая дистрибуция + SHA-256 / Ed25519)", "GitHub Releases (direct distribution + SHA-256 / Ed25519)")) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        TextField("owner/repo (например: username/clicla)", text: $vm.githubRepoSlug)
+                        TextField(t("owner/repo (например: KoraVex/CliCla)", "owner/repo (e.g. KoraVex/CliCla)"), text: $vm.githubRepoSlug)
                             .textFieldStyle(.roundedBorder)
-                        Button("Проверить GitHub") {
+                        Button(t("Проверить GitHub", "Check GitHub")) {
                             Task { await vm.checkGitHubRelease() }
                         }
                         .disabled(vm.isCheckingUpdates)
@@ -113,13 +136,19 @@ struct UpdateSheetView: View {
 
                     switch vm.githubUpdateStatus {
                     case .upToDate(let installed):
-                        Label("GitHub Releases: актуальна v\(installed).", systemImage: "checkmark.circle.fill")
+                        Label(
+                            t("GitHub Releases: актуальна v\(installed).", "GitHub Releases: v\(installed) is up to date."),
+                            systemImage: "checkmark.circle.fill"
+                        )
                             .font(.caption)
                             .foregroundStyle(.green)
                     case .updateAvailable(let info, let installed):
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Доступен релиз \(info.tagName) (установлена v\(installed))")
+                                Text(t(
+                                    "Доступен релиз \(info.tagName) (установлена v\(installed))",
+                                    "Release \(info.tagName) available (installed v\(installed))"
+                                ))
                                     .font(.subheadline.bold())
                                 if !info.body.isEmpty {
                                     Text(info.body.prefix(160))
@@ -129,7 +158,11 @@ struct UpdateSheetView: View {
                             }
                             Spacer()
                             if info.assetDownloadURL?.lowercased().hasSuffix(".zip") == true {
-                                Button(vm.isUpdatingApp ? "Устанавливаю..." : "Установить \(info.tagName)") {
+                                Button(
+                                    vm.isUpdatingApp
+                                        ? t("Устанавливаю...", "Installing...")
+                                        : t("Установить \(info.tagName)", "Install \(info.tagName)")
+                                ) {
                                     Task { await vm.installGitHubRelease(info) }
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -141,11 +174,14 @@ struct UpdateSheetView: View {
                             }
                         }
                     case .notConfigured:
-                        Text("Укажите GitHub-репозиторий `owner/repo` для проверки публичных релизов.")
+                        Text(t(
+                            "Укажите GitHub-репозиторий `owner/repo` для проверки публичных релизов.",
+                            "Enter a GitHub repository (`owner/repo`) to check public releases."
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     case .failed(let msg):
-                        Text("Ошибка GitHub: \(msg)")
+                        Text(t("Ошибка GitHub: \(msg)", "GitHub error: \(msg)"))
                             .font(.caption)
                             .foregroundStyle(.red)
                     case .restartRequired:

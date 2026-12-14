@@ -36,19 +36,19 @@ jobs:
         run: |
           if [[ -n "${RELEASE_SIGNING_PRIVATE_KEY:-}" ]]; then
             swift - "build/CliCla-${CLICLA_VERSION}.zip" "build/CliCla-${CLICLA_VERSION}.zip.sig" <<'SWIFT'
-            import Foundation
-            import CryptoKit
-            let args = CommandLine.arguments
-            guard let b64 = ProcessInfo.processInfo.environment["RELEASE_SIGNING_PRIVATE_KEY"],
-                  let keyData = Data(base64Encoded: b64.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  let priv = try? Curve25519.Signing.PrivateKey(rawRepresentation: keyData) else {
-                fputs("Invalid RELEASE_SIGNING_PRIVATE_KEY\n", stderr)
-                exit(1)
-            }
-            let payload = try Data(contentsOf: URL(fileURLWithPath: args[1]))
-            let sig = try priv.signature(for: payload)
-            try sig.write(to: URL(fileURLWithPath: args[2]))
-            SWIFT
+          import Foundation
+          import CryptoKit
+          let args = CommandLine.arguments
+          guard let b64 = ProcessInfo.processInfo.environment["RELEASE_SIGNING_PRIVATE_KEY"],
+                let keyData = Data(base64Encoded: b64.trimmingCharacters(in: .whitespacesAndNewlines)),
+                let priv = try? Curve25519.Signing.PrivateKey(rawRepresentation: keyData) else {
+              fputs("Invalid RELEASE_SIGNING_PRIVATE_KEY\n", stderr)
+              exit(1)
+          }
+          let payload = try Data(contentsOf: URL(fileURLWithPath: args[1]))
+          let sig = try priv.signature(for: payload)
+          try sig.write(to: URL(fileURLWithPath: args[2]))
+          SWIFT
           else
             echo "Warning: RELEASE_SIGNING_PRIVATE_KEY not set; skipping .sig generation."
           fi

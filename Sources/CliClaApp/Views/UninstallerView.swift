@@ -18,13 +18,20 @@ struct UninstallerView: View {
         }
     }
 
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: vm.language)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Умный деинсталлятор")
+                    Text(t("Умный деинсталлятор", "Smart Uninstaller"))
                         .font(.headline)
-                    Text("Находит связанные файлы по CFBundleIdentifier, Containers, Preferences и LaunchAgents.")
+                    Text(t(
+                        "Находит связанные файлы по CFBundleIdentifier, Containers, Preferences и LaunchAgents.",
+                        "Finds related leftovers by CFBundleIdentifier, Containers, Preferences, and LaunchAgents."
+                    ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -32,7 +39,10 @@ struct UninstallerView: View {
                 Button {
                     Task { await vm.scanInstalledApps() }
                 } label: {
-                    Label(vm.isScanningApps ? "Сканирую..." : "Обновить список", systemImage: "arrow.clockwise")
+                    Label(
+                        vm.isScanningApps ? t("Сканирую...", "Scanning...") : t("Обновить список", "Refresh List"),
+                        systemImage: "arrow.clockwise"
+                    )
                 }
                 .buttonStyle(.bordered)
                 .disabled(vm.isScanningApps)
@@ -43,9 +53,12 @@ struct UninstallerView: View {
 
             if vm.installedApps.isEmpty && !vm.isScanningApps {
                 ContentUnavailableView(
-                    "Список приложений не загружен",
+                    t("Список приложений не загружен", "App list not loaded"),
                     systemImage: "app.dashed",
-                    description: Text("Нажмите «Обновить список», чтобы проанализировать /Applications и все связанные хвосты в ~/Library.")
+                    description: Text(t(
+                        "Нажмите «Обновить список», чтобы проанализировать /Applications и все связанные хвосты в ~/Library.",
+                        "Click \"Refresh List\" to scan /Applications and all related leftovers in ~/Library."
+                    ))
                 )
             } else {
                 HSplitView {
@@ -55,7 +68,7 @@ struct UninstallerView: View {
                                 HStack(spacing: 6) {
                                     Text(app.name).font(.headline)
                                     if app.isRunning {
-                                        Text("Запущено")
+                                        Text(t("Запущено", "Running"))
                                             .font(.caption2.bold())
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 1)
@@ -63,7 +76,7 @@ struct UninstallerView: View {
                                             .foregroundStyle(.green)
                                     }
                                 }
-                                Text("\(app.bundleId) • хвостов: \(app.relatedPaths.count)")
+                                Text("\(app.bundleId) • \(t("хвостов", "leftovers")): \(app.relatedPaths.count)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -82,29 +95,37 @@ struct UninstallerView: View {
                         appDetailPane(app)
                     } else {
                         ContentUnavailableView(
-                            "Выберите приложение",
+                            t("Выберите приложение", "Select an App"),
                             systemImage: "sidebar.left",
-                            description: Text("Справа появятся все его файлы и хвосты в ~/Library.")
+                            description: Text(t(
+                                "Справа появятся все его файлы и хвосты в ~/Library.",
+                                "All app files and leftovers in ~/Library will appear here."
+                            ))
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
         }
-        .searchable(text: $searchText, prompt: "Поиск по имени или Bundle ID...")
-        .navigationTitle("Деинсталлятор")
+        .searchable(text: $searchText, prompt: t("Поиск по имени или Bundle ID...", "Search by name or Bundle ID..."))
+        .navigationTitle(t("Деинсталлятор", "Uninstaller"))
         .task {
             if vm.installedApps.isEmpty {
                 await vm.scanInstalledApps()
             }
         }
-        .alert("Удалить приложение и все его хвосты?", isPresented: Binding(
+        .alert(t("Удалить приложение и все его хвосты?", "Uninstall app and all leftovers?"), isPresented: Binding(
             get: { appPendingUninstall != nil },
             set: { if !$0 { appPendingUninstall = nil } }
         )) {
-            Button("Отмена", role: .cancel) { appPendingUninstall = nil }
+            Button(t("Отмена", "Cancel"), role: .cancel) { appPendingUninstall = nil }
             if let app = appPendingUninstall {
-                Button(vm.isDryRun ? "Dry-Run удаления" : "В Корзину (\(ByteFormat.string(app.totalBytes)))", role: .destructive) {
+                Button(
+                    vm.isDryRun
+                        ? t("Dry-Run удаления", "Dry-Run Uninstall")
+                        : t("В Корзину (\(ByteFormat.string(app.totalBytes)))", "Move to Trash (\(ByteFormat.string(app.totalBytes)))"),
+                    role: .destructive
+                ) {
                     Task {
                         await vm.uninstallApp(app)
                         selectedApp = nil
@@ -114,7 +135,10 @@ struct UninstallerView: View {
             }
         } message: {
             if let app = appPendingUninstall {
-                Text("\(app.name).app и \(app.relatedPaths.count) связанных файлов/папок будут \(vm.isDryRun ? "проверены в режиме Dry-Run" : "перенесены в Корзину (можно восстановить)").")
+                Text(t(
+                    "\(app.name).app и \(app.relatedPaths.count) связанных файлов/папок будут \(vm.isDryRun ? "проверены в режиме Dry-Run" : "перенесены в Корзину (можно восстановить)").",
+                    "\(app.name).app and \(app.relatedPaths.count) related files/folders will be \(vm.isDryRun ? "checked in Dry-Run mode" : "moved to Trash (recoverable)")."
+                ))
             }
         }
     }
@@ -141,27 +165,30 @@ struct UninstallerView: View {
             }
 
             HStack(spacing: 16) {
-                Label("Приложение: \(ByteFormat.string(app.appBytes))", systemImage: "app.fill")
-                Label("Хвосты (\(app.relatedPaths.count)): \(ByteFormat.string(app.totalBytes - app.appBytes))", systemImage: "tray.full")
-                Label("Всего: \(ByteFormat.string(app.totalBytes))", systemImage: "sum")
+                Label("\(t("Приложение", "App")): \(ByteFormat.string(app.appBytes))", systemImage: "app.fill")
+                Label("\(t("Хвосты", "Leftovers")) (\(app.relatedPaths.count)): \(ByteFormat.string(app.totalBytes - app.appBytes))", systemImage: "tray.full")
+                Label("\(t("Всего", "Total")): \(ByteFormat.string(app.totalBytes))", systemImage: "sum")
                     .bold()
             }
             .font(.caption)
             .foregroundStyle(.secondary)
 
             if app.isRunning {
-                Label("Приложение сейчас запущено — закройте его перед удалением.", systemImage: "exclamationmark.triangle.fill")
+                Label(
+                    t("Приложение сейчас запущено — закройте его перед удалением.", "App is currently running — quit it before uninstalling."),
+                    systemImage: "exclamationmark.triangle.fill"
+                )
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
 
             Divider()
 
-            Text("Связанные файлы и хвосты в ~/Library")
+            Text(t("Связанные файлы и хвосты в ~/Library", "Related files and leftovers in ~/Library"))
                 .font(.subheadline.weight(.semibold))
 
             if app.relatedPaths.isEmpty {
-                Text("Связанных хвостов в ~/Library не обнаружено.")
+                Text(t("Связанных хвостов в ~/Library не обнаружено.", "No related leftovers found in ~/Library."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -195,7 +222,9 @@ struct UninstallerView: View {
                     appPendingUninstall = app
                 } label: {
                     Label(
-                        vm.isDryRun ? "Dry-Run: удалить \(app.name)" : "Удалить \(app.name) и хвосты в Корзину",
+                        vm.isDryRun
+                            ? t("Dry-Run: удалить \(app.name)", "Dry-Run: uninstall \(app.name)")
+                            : t("Удалить \(app.name) и хвосты в Корзину", "Move \(app.name) and leftovers to Trash"),
                         systemImage: "trash"
                     )
                 }

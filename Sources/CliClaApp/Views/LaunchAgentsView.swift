@@ -6,13 +6,20 @@ struct LaunchAgentsView: View {
     @Bindable var vm: CleanerViewModel
     @State private var agentPendingRemoval: LaunchAgentItem?
 
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: vm.language)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Агенты автозагрузки (~/Library/LaunchAgents)")
+                    Text(t("Агенты автозагрузки (~/Library/LaunchAgents)", "Launch Agents (~/Library/LaunchAgents)"))
                         .font(.headline)
-                    Text("Битые агенты (отсутствующий бинарник) подсвечиваются сверху. Выгрузка идёт через `launchctl bootout`.")
+                    Text(t(
+                        "Битые агенты (отсутствующий бинарник) подсвечиваются сверху. Выгрузка идёт через `launchctl bootout`.",
+                        "Broken agents (missing binary) are highlighted at the top. Unloading uses `launchctl bootout`."
+                    ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -20,7 +27,7 @@ struct LaunchAgentsView: View {
                 Button {
                     Task { await vm.refreshLaunchAgents() }
                 } label: {
-                    Label("Обновить", systemImage: "arrow.clockwise")
+                    Label(t("Обновить", "Refresh"), systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.bordered)
             }
@@ -30,9 +37,12 @@ struct LaunchAgentsView: View {
 
             if vm.launchAgents.isEmpty {
                 ContentUnavailableView(
-                    "Агентов не найдено",
+                    t("Агентов не найдено", "No Launch Agents Found"),
                     systemImage: "bolt.shield",
-                    description: Text("В ~/Library/LaunchAgents нет пользовательских .plist файлов.")
+                    description: Text(t(
+                        "В ~/Library/LaunchAgents нет пользовательских .plist файлов.",
+                        "There are no user .plist files in ~/Library/LaunchAgents."
+                    ))
                 )
             } else {
                 List(vm.launchAgents) { agent in
@@ -46,9 +56,9 @@ struct LaunchAgentsView: View {
                             HStack(spacing: 6) {
                                 Text(agent.label).font(.headline)
                                 if !agent.programExists {
-                                    tagBadge("Битый", color: .red)
+                                    tagBadge(t("Битый", "Broken"), color: .red)
                                 } else if agent.isLoaded {
-                                    tagBadge("Активен", color: .green)
+                                    tagBadge(t("Активен", "Active"), color: .green)
                                 }
                                 if agent.keepAlive {
                                     tagBadge("KeepAlive", color: .orange)
@@ -80,7 +90,7 @@ struct LaunchAgentsView: View {
                         Button(role: .destructive) {
                             agentPendingRemoval = agent
                         } label: {
-                            Label(vm.isDryRun ? "Dry-Run" : "Выгрузить", systemImage: "trash")
+                            Label(vm.isDryRun ? "Dry-Run" : t("Выгрузить", "Unload"), systemImage: "trash")
                                 .font(.caption)
                         }
                         .buttonStyle(.bordered)
@@ -91,19 +101,19 @@ struct LaunchAgentsView: View {
                 .listStyle(.inset)
             }
         }
-        .navigationTitle("Автозагрузка")
+        .navigationTitle(t("Автозагрузка", "Launch Agents"))
         .task {
             if vm.launchAgents.isEmpty {
                 await vm.refreshLaunchAgents()
             }
         }
-        .alert("Выгрузить LaunchAgent?", isPresented: Binding(
+        .alert(t("Выгрузить LaunchAgent?", "Unload LaunchAgent?"), isPresented: Binding(
             get: { agentPendingRemoval != nil },
             set: { if !$0 { agentPendingRemoval = nil } }
         )) {
-            Button("Отмена", role: .cancel) { agentPendingRemoval = nil }
+            Button(t("Отмена", "Cancel"), role: .cancel) { agentPendingRemoval = nil }
             if let agent = agentPendingRemoval {
-                Button(vm.isDryRun ? "Dry-Run" : "Выгрузить и в Корзину", role: .destructive) {
+                Button(vm.isDryRun ? "Dry-Run" : t("Выгрузить и в Корзину", "Unload & Move to Trash"), role: .destructive) {
                     Task {
                         await vm.removeLaunchAgent(agent)
                         agentPendingRemoval = nil
@@ -112,7 +122,10 @@ struct LaunchAgentsView: View {
             }
         } message: {
             if let agent = agentPendingRemoval {
-                Text("Будет выполнено `launchctl bootout` для \(agent.label), а файл .plist перенесён в Корзину.")
+                Text(t(
+                    "Будет выполнено `launchctl bootout` для \(agent.label), а файл .plist перенесён в Корзину.",
+                    "`launchctl bootout` will run for \(agent.label) and its .plist file will be moved to Trash."
+                ))
             }
         }
     }
