@@ -58,6 +58,9 @@ public final class CleanerViewModel {
     public var aiConfig: AIConfig {
         didSet { saveAIConfig() }
     }
+    public var language: AppLanguage {
+        didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey) }
+    }
 
     // v1.1 + v1.2: Uninstaller, LaunchAgents & Monitor state
     public var installedApps: [InstalledAppRecord] = []
@@ -81,9 +84,16 @@ public final class CleanerViewModel {
     private let diskMonitor: DiskMonitor
     private static let aiConfigKey = "clicla.aiConfig.v1"
     private static let monitorSettingsKey = "clicla.monitorSettings.v1"
+    private static let languageKey = "clicla.language.v1"
 
     public init() {
         self.diskMonitor = DiskMonitor(cacheStore: orchestrator.cacheStore)
+        if let raw = UserDefaults.standard.string(forKey: Self.languageKey),
+           let savedLang = AppLanguage(rawValue: raw) {
+            self.language = savedLang
+        } else {
+            self.language = .ru
+        }
         if Bundle.main.bundleIdentifier != nil {
             self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }

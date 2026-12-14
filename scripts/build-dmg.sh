@@ -6,7 +6,7 @@ cd "$ROOT_DIR"
 
 "$ROOT_DIR/scripts/build-app.sh"
 
-VERSION="1.2.0"
+VERSION="1.3.0"
 STAGE_DIR="$ROOT_DIR/build/dmg-stage"
 DMG_PATH="$ROOT_DIR/build/CliCla-${VERSION}.dmg"
 

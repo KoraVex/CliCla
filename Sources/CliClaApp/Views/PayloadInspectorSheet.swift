@@ -97,6 +97,15 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section(L10n.t("Язык интерфейса", "Interface Language", lang: vm.language)) {
+                Picker(L10n.t("Язык", "Language", lang: vm.language), selection: $vm.language) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.displayName).tag(lang)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
             Section("AI-анализатор «серой зоны»") {
                 Toggle("Включить AI-классификацию нераспознанных папок", isOn: $vm.aiConfig.isEnabled)
 

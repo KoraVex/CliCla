@@ -44,7 +44,7 @@ struct MainContentView: View {
         NavigationSplitView {
             List(SidebarSection.allCases, selection: $vm.selectedSection) { section in
                 HStack {
-                    Label(section.rawValue, systemImage: section.icon)
+                    Label(L10n.sectionTitle(section, lang: vm.language), systemImage: section.icon)
                     Spacer()
                     if let badge = badgeCount(for: section), badge > 0 {
                         Text("\(badge)")
@@ -106,7 +106,10 @@ struct MainContentView: View {
     private var bottomActionBar: some View {
         HStack(spacing: 14) {
             Toggle(isOn: $vm.isDryRun) {
-                Label("Dry-Run (симуляция)", systemImage: vm.isDryRun ? "shield.checkered" : "flame.fill")
+                Label(
+                    L10n.t("Dry-Run (симуляция)", "Dry-Run (simulation)", lang: vm.language),
+                    systemImage: vm.isDryRun ? "shield.checkered" : "flame.fill"
+                )
                     .foregroundStyle(vm.isDryRun ? .blue : .orange)
             }
             .toggleStyle(.switch)
@@ -114,7 +117,7 @@ struct MainContentView: View {
             Spacer()
 
             if vm.copiedScriptToast {
-                Text("Скрипт скопирован!")
+                Text(L10n.t("Скрипт скопирован!", "Script copied!", lang: vm.language))
                     .font(.caption.bold())
                     .foregroundStyle(.green)
             }
@@ -122,7 +125,7 @@ struct MainContentView: View {
             Button {
                 vm.copyShellScriptToClipboard()
             } label: {
-                Label("Скопировать скрипт", systemImage: "terminal")
+                Label(L10n.t("Скопировать скрипт", "Copy Script", lang: vm.language), systemImage: "terminal")
             }
             .buttonStyle(.bordered)
             .disabled(vm.findings.isEmpty)
@@ -136,7 +139,7 @@ struct MainContentView: View {
             } label: {
                 Text(vm.isDryRun
                      ? "Dry-Run (\(vm.selectedFindings.count) • \(ByteFormat.string(vm.selectedBytes, approximate: true)))"
-                     : "Очистить (\(vm.selectedFindings.count) • \(ByteFormat.string(vm.selectedBytes, approximate: true)))")
+                     : "\(L10n.t("Очистить", "Clean", lang: vm.language)) (\(vm.selectedFindings.count) • \(ByteFormat.string(vm.selectedBytes, approximate: true)))")
             }
             .buttonStyle(.borderedProminent)
             .tint(vm.isDryRun ? .blue : .red)
