@@ -3,13 +3,15 @@
 ## Локальная разработка и тесты
 ```bash
 # Проверка синтаксиса всех shell-скриптов
-bash -n update.sh scripts/build-app.sh scripts/build-dmg.sh scripts/sign-and-notarize.sh
+bash -n update.sh scripts/build-app.sh scripts/build-dmg.sh scripts/sign-and-notarize.sh scripts/install-app.sh scripts/generate-release-signing-key.sh
 
 # Запуск unit и контрактных тестов (работают только в /tmp, не трогают живые данные)
 swift test
 
-# CLI-прогон аудита (read-only)
+# CLI-прогон аудита и диагностики (read-only)
+swift run clicla doctor
 swift run clicla scan
+swift run clicla agents
 swift run clicla payload-preview
 ```
 
@@ -41,3 +43,7 @@ CliCla распространяется напрямую через DMG вне M
    export NOTARY_KEYCHAIN_PROFILE="clicla-notary"
    ./scripts/sign-and-notarize.sh
    ```
+
+## CI/CD и публикация на GitHub
+- `.github/workflows/ci.yml` — проверяет `bash -n`, лимиты `project-docs`, `swift test` и release-сборку на `macos-15`.
+- `.github/workflows/release.yml` — при теге `v*` проверяет наличие `## [X.Y.Z]` в `CHANGELOG.md`, собирает `CliCla.zip`, `.sha256`, подписывает `.sig` (при наличии `RELEASE_SIGNING_PRIVATE_KEY`) и публикует релиз вместе с однокомандным установщиком `scripts/install-app.sh`.

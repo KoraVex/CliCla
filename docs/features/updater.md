@@ -18,4 +18,5 @@
 ### 2. GitHub Releases (`GitHubReleaseUpdater`)
 - Сравнивает последний релиз строго с **версией на диске** (`/Applications/CliCla.app/Contents/Info.plist`), а не только с версией в памяти запущенного процесса.
 - Если бандл на диске уже новее запущенного процесса, возвращает `.restartRequired` вместо предложения отката.
-- Поддерживает проверку `.sha256` и опциональной подписи Ed25519 `.sig` через `CryptoKit`.
+- `downloadAndInstall()` скачивает `.zip`-ассет, проверяет `.sha256` и опциональную подпись Ed25519 `.sig` (`CryptoKit`), распаковывает через `ditto -x -k`, атомарно подменяет `/Applications/CliCla.app` и перезапускает через `nohup` (лог `~/Library/Logs/CliCla/github-update-relaunch.log`).
+- Генерация ключевой пары Ed25519: `./scripts/generate-release-signing-key.sh` (приватный ключ → GitHub Secret `RELEASE_SIGNING_PRIVATE_KEY`, публичный → `GitHubReleaseUpdater.trustedPublicKeysBase64`).
