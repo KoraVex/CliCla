@@ -128,9 +128,16 @@ struct UpdateSheetView: View {
                                 }
                             }
                             Spacer()
+                            if info.assetDownloadURL?.lowercased().hasSuffix(".zip") == true {
+                                Button(vm.isUpdatingApp ? "Устанавливаю..." : "Установить \(info.tagName)") {
+                                    Task { await vm.installGitHubRelease(info) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(vm.isUpdatingApp)
+                            }
                             if let url = URL(string: info.htmlURL) {
-                                Link("Открыть релиз", destination: url)
-                                    .buttonStyle(.borderedProminent)
+                                Link("GitHub", destination: url)
+                                    .buttonStyle(.bordered)
                             }
                         }
                     case .notConfigured:

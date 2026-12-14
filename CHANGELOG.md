@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.5.0] - 2026-12-15
+### Added
+- One-click GitHub Release download, SHA-256 + Ed25519 verification, `ditto` extraction, and detached `nohup` atomic self-update in `GitHubReleaseUpdater` and `UpdateSheetView`.
+- GitHub Actions CI (`.github/workflows/ci.yml`) and Release (`.github/workflows/release.yml`) workflows, `scripts/generate-release-signing-key.sh`, and one-command `scripts/install-app.sh`.
+- CLI commands `clicla agents` and `clicla doctor`, plus RU/EN localization across Overview metrics.
+
 ## [1.4.0] - 2026-12-15
 ### Added
 - Native atomic updater `update.sh` (pure bash, `--check` JSON, `app.sha256` hashing, atomic `/Applications` swap with rollback, detached `nohup` relaunch).

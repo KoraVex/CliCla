@@ -260,6 +260,31 @@ public final class CleanerViewModel {
         isCheckingUpdates = false
     }
 
+    public func installGitHubRelease(_ release: GitHubReleaseInfo) async {
+        guard !isUpdatingApp else { return }
+        isUpdatingApp = true
+        updateLogOutput = "Загружаю релиз \(release.tagName)...\n"
+
+        let outcome = await githubUpdater.downloadAndInstall(
+            release: release,
+            fromAppPID: ProcessInfo.processInfo.processIdentifier
+        ) { [weak self] step in
+            Task { @MainActor in
+                self?.updateLogOutput += "\(step)\n"
+            }
+        }
+
+        switch outcome {
+        case .relaunchScheduled(let msg):
+            updateLogOutput += "\(msg)\nПерезапускаю CliCla..."
+            try? await Task.sleep(for: .milliseconds(300))
+            NSApplication.shared.terminate(nil)
+        case .failed(let err):
+            updateLogOutput += "Ошибка: \(err)\n"
+        }
+        isUpdatingApp = false
+    }
+
     public func relaunchInstalledApp() {
         let appURL = URL(fileURLWithPath: "/Applications/CliCla.app")
         NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, _ in

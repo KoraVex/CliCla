@@ -19,6 +19,10 @@ struct CliClaCLI {
             await runCleanCommand(orchestrator: orchestrator, args: args)
         case "apps":
             runAppsCommand()
+        case "agents":
+            runAgentsCommand()
+        case "doctor":
+            await runDoctorCommand(orchestrator: orchestrator)
         case "diff":
             await runDiffCommand(orchestrator: orchestrator)
         case "history":
@@ -148,14 +152,47 @@ struct CliClaCLI {
         }
     }
 
+    static func runAgentsCommand() {
+        print("CliCla — Пользовательские LaunchAgents (~/Library/LaunchAgents)\n")
+        let mgr = LaunchAgentsManager()
+        let agents = mgr.listUserAgents()
+        if agents.isEmpty {
+            print("Агентов не найдено.")
+            return
+        }
+        for a in agents {
+            let status = !a.programExists ? "[БИТЫЙ]" : (a.isLoaded ? "[АКТИВЕН]" : "[ВЫКЛ]")
+            print("  • \(status.padding(toLength: 10, withPad: " ", startingAt: 0)) \(a.label) → \(a.programPath ?? "—")")
+        }
+    }
+
+    static func runDoctorCommand(orchestrator: CliClaOrchestrator) async {
+        let metrics = orchestrator.metricsCollector.collectVolumeMetrics()
+        let fda = orchestrator.metricsCollector.hasFullDiskAccess()
+        let installedVer = CliClaVersion.installedOnDiskVersion() ?? "не установлено"
+        let cachePath = await orchestrator.cacheStore.databasePath
+        let auditPath = await orchestrator.auditLogger.logFilePath
+
+        print("CliCla Doctor (диагностика окружения)\n")
+        print("  • CLI версия:             v\(CliClaVersion.current)")
+        print("  • /Applications/CliCla:   \(installedVer)")
+        print("  • Full Disk Access:       \(fda ? "ДА" : "НЕТ")")
+        print("  • Доступно реально (df):  \(ByteFormat.string(metrics.availableBytes)) / \(ByteFormat.string(metrics.totalBytes))")
+        print("  • Purgeable:              \(ByteFormat.string(metrics.purgeableBytes)) (снимков TM: \(metrics.localSnapshots.count))")
+        print("  • SQLite-кэш:             \(cachePath)")
+        print("  • Audit Log:              \(auditPath)")
+    }
+
     static func printHelp() {
         print("""
-        CliCla — AI-native macOS disk auditor & safe cleaner
+        CliCla v\(CliClaVersion.current) — AI-native macOS disk auditor & safe cleaner
 
         Команды:
           clicla scan                          Полный аудит диска (read-only) + 3 метрики APFS
           clicla apps                          Список приложений и всех их хвостов в ~/Library
+          clicla agents                        Список LaunchAgents (подсвечивает битые)
           clicla diff                          Какие папки выросли с прошлого сканирования
+          clicla doctor                        Диагностика окружения, FDA, кэша и версий
           clicla payload-preview               Показать байт-в-байт JSON для AI (после PII-санитизации)
           clicla export-script [--include-review]  Сгенерировать bash-скрипт для ручного запуска
           clicla clean [--execute]             Очистка Группы A (по умолчанию Dry-Run!)

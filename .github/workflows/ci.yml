@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax check
+        run: |
+          bash -n update.sh scripts/build-app.sh scripts/build-dmg.sh scripts/sign-and-notarize.sh scripts/install-app.sh scripts/generate-release-signing-key.sh
+
+      - name: Project docs limits & hygiene check
+        run: |
+          test "$(wc -l < CLAUDE.md)" -le 20
+          test "$(wc -l < AGENTS.md)" -le 150
+          test "$(wc -l < README.md)" -le 300
+          ! grep -E '^@[A-Za-z0-9_./-]+' CLAUDE.md AGENTS.md
+
+      - name: Run Swift unit & contract tests
+        run: swift test
+
+      - name: Build release CliClaApp & clicla
+        run: |
+          swift build -c release --product CliClaApp
+          swift build -c release --product clicla

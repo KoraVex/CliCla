@@ -27,13 +27,13 @@ struct DashboardView: View {
             }
             .padding(24)
         }
-        .navigationTitle("CliCla — Обзор диска")
+        .navigationTitle(L10n.t("CliCla — Обзор диска", "CliCla — Disk Overview", lang: vm.language))
     }
 
     private var headerSection: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Умный аудит macOS")
+                Text(L10n.t("Умный аудит macOS", "Smart macOS Disk Audit", lang: vm.language))
                     .font(.title2.bold())
                 Text(vm.statusMessage)
                     .font(.subheadline)
@@ -43,7 +43,12 @@ struct DashboardView: View {
             Button {
                 Task { await vm.runScan() }
             } label: {
-                Label(vm.isScanning ? "Сканирование..." : "Сканировать диск", systemImage: "magnifyingglass")
+                Label(
+                    vm.isScanning
+                        ? L10n.t("Сканирование...", "Scanning...", lang: vm.language)
+                        : L10n.t("Сканировать диск", "Scan Disk", lang: vm.language),
+                    systemImage: "magnifyingglass"
+                )
                     .frame(minWidth: 150)
             }
             .buttonStyle(.borderedProminent)
@@ -77,23 +82,23 @@ struct DashboardView: View {
     private func metricsGrid(_ m: DiskMetrics, report: ScanReport) -> some View {
         HStack(spacing: 14) {
             metricCard(
-                title: "Физически занято",
+                title: L10n.t("Физически занято", "Physically Used", lang: vm.language),
                 value: ByteFormat.string(m.physicallyUsedBytes),
-                subtitle: "из \(ByteFormat.string(m.totalBytes)) (реально свободно \(ByteFormat.string(m.availableBytes)))",
+                subtitle: "\(L10n.t("из", "of", lang: vm.language)) \(ByteFormat.string(m.totalBytes)) (\(L10n.t("свободно", "free", lang: vm.language)) \(ByteFormat.string(m.availableBytes)))",
                 color: .blue,
                 icon: "internaldrive.fill"
             )
             metricCard(
-                title: "Снимки и Purgeable",
+                title: L10n.t("Снимки и Purgeable", "Snapshots & Purgeable", lang: vm.language),
                 value: ByteFormat.string(m.purgeableBytes),
-                subtitle: "Снимков Time Machine: \(m.localSnapshots.count)",
+                subtitle: "\(L10n.t("Снимков Time Machine", "Time Machine snapshots", lang: vm.language)): \(m.localSnapshots.count)",
                 color: .purple,
                 icon: "clock.badge.questionmark"
             )
             metricCard(
-                title: "Потенциал очистки",
+                title: L10n.t("Потенциал очистки", "Reclaimable Space", lang: vm.language),
                 value: ByteFormat.string(report.totalReclaimableBytes, approximate: true),
-                subtitle: "Безопасно (A): \(ByteFormat.string(report.safeReclaimableBytes, approximate: true))",
+                subtitle: "\(L10n.t("Безопасно (A)", "Safe (A)", lang: vm.language)): \(ByteFormat.string(report.safeReclaimableBytes, approximate: true))",
                 color: .green,
                 icon: "sparkles"
             )
