@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.8.0] - 2026-12-15
+### Added
+- **Ignore List** (`IgnoreListStore` + Ignore button on every finding + Settings management): shared across GUI and CLI.
+- **Keep Only in iCloud** (`FileManager.evictUbiquitousItem`): evicts local downloads for iCloud Drive files in `LargeFilesView` without deleting cloud copies.
+- **Virtual Machines Manager** (`VMImagesScanner` + `VMImagesView` + `clicla vms`): discovers Parallels, UTM, VMware Fusion, VirtualBox, Tart, and Docker Desktop images with running-VM protection.
+- **Time Machine Snapshots Thinning** (`tmutil thinlocalsnapshots`) and **Trash** quick status/open bar on Dashboard.
+- **Scheduled Clean Reminders** (weekly / biweekly / monthly via `NativeNotifier` in Settings; never silently deletes in background).
+- **Apple Shortcuts & Spotlight (`AppIntents`)**: `CheckReclaimableSpaceIntent` and `OpenCliClaIntent`.
+- **APFS Clone Extent Analyzer** (`APFSExtentAnalyzer` using `fcntl(F_LOG2PHYS_EXT)`) for physical block extent deduplication.
+- **Homebrew Cask** distribution via `KoraVex/homebrew-tap` (`brew install --cask KoraVex/tap/clicla`).
+
 ## [1.7.0] - 2026-12-15
 ### Added
 - **Space Lens** (`SpaceLensScanner` + `SpaceLensView`): interactive drill-down folder map with breadcrumbs, relative share bars, Reveal in Finder, and Move to Trash.

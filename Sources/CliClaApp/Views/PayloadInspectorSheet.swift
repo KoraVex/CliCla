@@ -173,6 +173,43 @@ struct SettingsView: View {
                 }
             }
 
+            Section(t("Напоминания об очистке", "Scheduled Clean Reminders")) {
+                Picker(t("Частота напоминаний", "Reminder Schedule"), selection: $vm.reminderCadence) {
+                    Text(t("Выключено", "Off")).tag(CleanReminderCadence.off)
+                    Text(t("Раз в неделю", "Weekly")).tag(CleanReminderCadence.weekly)
+                    Text(t("Раз в 2 недели", "Every 2 Weeks")).tag(CleanReminderCadence.biweekly)
+                    Text(t("Раз в месяц", "Monthly")).tag(CleanReminderCadence.monthly)
+                }
+                Text(t(
+                    "CliCla никогда не удаляет файлы молча в фоне — только присылает напоминание проверить Группу A.",
+                    "CliCla never deletes files silently in the background — it only reminds you to review Group A."
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Section(t("Список исключений (Ignore List)", "Ignore List")) {
+                if vm.ignoredPaths.isEmpty {
+                    Text(t("Исключённых путей нет. Нажмите «Игнор» рядом с любой находкой, чтобы скрыть её.", "No ignored paths. Click \"Ignore\" next to any finding to hide it."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(vm.ignoredPaths, id: \.self) { path in
+                        HStack {
+                            Text(path)
+                                .font(.caption.monospaced())
+                                .lineLimit(1)
+                            Spacer()
+                            Button(t("Вернуть", "Restore")) {
+                                vm.restoreIgnoredPath(path)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
+
             Section(t("Гарантии безопасности", "Safety Guarantees")) {
                 Label(t(
                     "Потолок риска для AI: максимум Группа B (никогда не удаляется автоматически).",

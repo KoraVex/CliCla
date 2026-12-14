@@ -57,6 +57,7 @@ public struct LargeFileRecord: Identifiable, Codable, Sendable, Hashable {
     public let lastModified: Date
     public let lastAccessed: Date
     public let category: LargeFileCategory
+    public let isICloudFile: Bool
 
     public var ageDays: Int {
         let reference = max(lastModified, lastAccessed)
@@ -69,7 +70,8 @@ public struct LargeFileRecord: Identifiable, Codable, Sendable, Hashable {
         allocatedBytes: Int64,
         lastModified: Date,
         lastAccessed: Date,
-        category: LargeFileCategory
+        category: LargeFileCategory,
+        isICloudFile: Bool = false
     ) {
         self.path = path
         self.name = name
@@ -77,6 +79,7 @@ public struct LargeFileRecord: Identifiable, Codable, Sendable, Hashable {
         self.lastModified = lastModified
         self.lastAccessed = lastAccessed
         self.category = category
+        self.isICloudFile = isICloudFile
     }
 }
 
@@ -90,7 +93,8 @@ public final class LargeFilesScanner: Sendable {
         "~/Documents",
         "~/Movies",
         "~/Music",
-        "~/Pictures"
+        "~/Pictures",
+        "~/Library/Mobile Documents/com~apple~CloudDocs"
     ]
 
     private static let skippedDirectoryNames: Set<String> = [
@@ -153,6 +157,18 @@ public final class LargeFilesScanner: Sendable {
             uniqueByPath[item.path] = item
         }
         return Array(uniqueByPath.values.sorted { $0.allocatedBytes > $1.allocatedBytes }.prefix(maxResults))
+    }
+
+    /// Frees local disk space for an iCloud Drive file while keeping it safely in iCloud
+    /// (identical to Finder's "Remove Download").
+    public func evictICloudDownload(path: String) -> (Bool, String) {
+        let url = URL(fileURLWithPath: path)
+        do {
+            try FileManager.default.evictUbiquitousItem(at: url)
+            return (true, "Локальная копия удалена; файл сохранён в iCloud.")
+        } catch {
+            return (false, "Не удалось выгрузить из локального кэша iCloud: \(error.localizedDescription)")
+        }
     }
 
     public func buildRemovalFinding(for record: LargeFileRecord) -> Finding {
@@ -246,6 +262,7 @@ public final class LargeFilesScanner: Sendable {
                                 stack.append((fullPath, depth + 1))
                             }
                         } else if objType == UInt32(VREG.rawValue), allocSize >= minBytes {
+                            let isCloud = fullPath.contains("/Library/Mobile Documents/")
                             results.append(
                                 LargeFileRecord(
                                     path: fullPath,
@@ -253,7 +270,8 @@ public final class LargeFilesScanner: Sendable {
                                     allocatedBytes: allocSize,
                                     lastModified: modDate,
                                     lastAccessed: accDate,
-                                    category: LargeFileCategory.classify(fileName: name)
+                                    category: LargeFileCategory.classify(fileName: name),
+                                    isICloudFile: isCloud
                                 )
                             )
                         }

@@ -15,6 +15,7 @@ struct DashboardView: View {
                     }
 
                     metricsGrid(report.metrics, report: report)
+                    systemQuickActionsBar(report)
                     storageBarCard(report)
                     summaryGroupsSection(report)
                 } else {
@@ -156,6 +157,46 @@ struct DashboardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func systemQuickActionsBar(_ report: ScanReport) -> some View {
+        HStack(spacing: 12) {
+            if !report.metrics.localSnapshots.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock.arrow.2.circlepath")
+                        .foregroundStyle(.purple)
+                    Text(t(
+                        "Локальные снимки Time Machine: \(report.metrics.localSnapshots.count) шт.",
+                        "Time Machine local snapshots: \(report.metrics.localSnapshots.count)"
+                    ))
+                    .font(.caption)
+                    Button(vm.isDryRun ? t("Dry-Run: проредить", "Dry-Run: Thin") : t("Проредить снимки", "Thin Snapshots")) {
+                        Task { await vm.thinTimeMachineSnapshots() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(vm.isCleaning)
+                }
+            }
+
+            Spacer()
+
+            HStack(spacing: 8) {
+                Image(systemName: "trash")
+                    .foregroundStyle(.secondary)
+                Text("\(t("Корзина", "Trash")): \(ByteFormat.string(vm.trashSizeBytes))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Button(t("Открыть Корзину", "Open Trash")) {
+                    vm.revealTrash()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func storageBarCard(_ report: ScanReport) -> some View {

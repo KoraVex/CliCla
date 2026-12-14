@@ -27,6 +27,8 @@ struct CliClaCLI {
             runProjectsCommand(orchestrator: orchestrator)
         case "models":
             runModelsCommand(orchestrator: orchestrator)
+        case "vms":
+            runVMsCommand(orchestrator: orchestrator)
         case "agents":
             runAgentsCommand()
         case "doctor":
@@ -181,6 +183,21 @@ struct CliClaCLI {
         }
     }
 
+    static func runVMsCommand(orchestrator: CliClaOrchestrator) {
+        print("CliCla — Локальные виртуальные машины (Parallels, UTM, VMware, VirtualBox, Tart, Docker)\n")
+        let openFiles = orchestrator.enricher.snapshotOpenFiles()
+        let scanner = VMImagesScanner()
+        let vms = scanner.scan(scanner: orchestrator.scanner, openFiles: openFiles)
+        if vms.isEmpty {
+            print("Образов виртуальных машин (≥ 50 МБ) не найдено.")
+            return
+        }
+        for vm in vms {
+            let tag = vm.isRunning ? " [ЗАПУЩЕНА]" : ""
+            print("  • \(ByteFormat.string(vm.allocatedBytes, approximate: true).padding(toLength: 10, withPad: " ", startingAt: 0)) [\(vm.hypervisor.rawValue)] \(vm.name)\(tag) — \(vm.path)")
+        }
+    }
+
     static func runProjectsCommand(orchestrator: CliClaOrchestrator) {
         print("CliCla — Сборочные артефакты проектов (node_modules, target, .venv, .build, Pods, .next)\n")
         let openFiles = orchestrator.enricher.snapshotOpenFiles()
@@ -262,6 +279,7 @@ struct CliClaCLI {
           clicla duplicates                    Поиск точных побайтовых дубликатов (SHA-256)
           clicla projects                      Сборочные папки проектов (node_modules, target, .venv, .build)
           clicla models                        Локальные AI-модели (Ollama, LM Studio, HuggingFace)
+          clicla vms                           Образы виртуальных машин (Parallels, UTM, VMware, Docker)
           clicla apps                          Список приложений и всех их хвостов в ~/Library
           clicla agents                        Список LaunchAgents (подсвечивает битые)
           clicla diff                          Какие папки выросли с прошлого сканирования

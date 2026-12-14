@@ -33,9 +33,12 @@ struct FindingsListView: View {
             } else {
                 List {
                     ForEach(items) { item in
-                        FindingRow(item: item, language: vm.language) {
-                            vm.toggleSelection(id: item.id)
-                        }
+                        FindingRow(
+                            item: item,
+                            language: vm.language,
+                            onToggle: { vm.toggleSelection(id: item.id) },
+                            onIgnore: { vm.ignoreFinding(path: item.path) }
+                        )
                     }
                 }
                 .listStyle(.inset)
@@ -60,6 +63,7 @@ private struct FindingRow: View {
     let item: Finding
     let language: AppLanguage
     let onToggle: () -> Void
+    let onIgnore: () -> Void
 
     private func t(_ ru: String, _ en: String) -> String {
         L10n.t(ru, en, lang: language)
@@ -125,13 +129,24 @@ private struct FindingRow: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.trailing)
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
-                } label: {
-                    Label("Finder", systemImage: "folder")
-                        .font(.caption2)
+                HStack(spacing: 8) {
+                    Button {
+                        onIgnore()
+                    } label: {
+                        Label(t("Игнор", "Ignore"), systemImage: "eye.slash")
+                            .font(.caption2)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(t("Добавить в список исключений", "Add to Ignore List"))
+
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
+                    } label: {
+                        Label("Finder", systemImage: "folder")
+                            .font(.caption2)
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, 6)

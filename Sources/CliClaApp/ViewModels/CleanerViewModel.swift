@@ -4,6 +4,23 @@ import AppKit
 import ServiceManagement
 import CliClaCore
 
+public enum CleanReminderCadence: String, Codable, Sendable, CaseIterable, Identifiable {
+    case off = "off"
+    case weekly = "weekly"
+    case biweekly = "biweekly"
+    case monthly = "monthly"
+
+    public var id: String { rawValue }
+    public var intervalDays: Int {
+        switch self {
+        case .off: return 0
+        case .weekly: return 7
+        case .biweekly: return 14
+        case .monthly: return 30
+        }
+    }
+}
+
 public enum SidebarSection: String, CaseIterable, Identifiable {
     case overview = "Обзор"
     case safe = "Группа A — Безопасно"
@@ -15,6 +32,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
     case duplicates = "Дубликаты"
     case projectArtifacts = "Сборки проектов"
     case aiModels = "AI-модели"
+    case vmImages = "Виртуальные машины"
     case uninstaller = "Деинсталлятор"
     case launchAgents = "Автозагрузка"
     case monitor = "Монитор роста"
@@ -35,6 +53,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         case .duplicates: return "doc.on.doc"
         case .projectArtifacts: return "hammer.fill"
         case .aiModels: return "cpu"
+        case .vmImages: return "desktopcomputer"
         case .uninstaller: return "app.badge.checkmark"
         case .launchAgents: return "bolt.badge.checkmark"
         case .monitor: return "waveform.path.ecg"
@@ -87,6 +106,13 @@ public final class CleanerViewModel {
     public var isScanningDuplicates: Bool = false
     public var localAIModels: [LocalAIModelRecord] = []
     public var isScanningAIModels: Bool = false
+    public var vmImages: [VMImageRecord] = []
+    public var isScanningVMs: Bool = false
+    public var ignoredPaths: [String] = []
+    public var trashSizeBytes: Int64 = 0
+    public var reminderCadence: CleanReminderCadence {
+        didSet { UserDefaults.standard.set(reminderCadence.rawValue, forKey: Self.reminderCadenceKey) }
+    }
     public var launchAgents: [LaunchAgentItem] = []
     public var launchAtLogin: Bool = false
     public var rulesExportMessage: String?
@@ -121,8 +147,11 @@ public final class CleanerViewModel {
     private let spaceLensScanner = SpaceLensScanner()
     private let duplicatesScanner = DuplicatesScanner()
     private let aiModelsScanner = LocalAIModelsScanner()
+    private let vmImagesScanner = VMImagesScanner()
     private let launchAgentsManager = LaunchAgentsManager()
     private var activeScanCancellation: ScanCancellationToken?
+    private static let reminderCadenceKey = "clicla.reminderCadence.v1"
+    private static let lastReminderDateKey = "clicla.lastReminderDate.v1"
     private let localRepoUpdater = LocalRepoUpdater()
     private let githubUpdater = GitHubReleaseUpdater()
     private let diskMonitor: DiskMonitor
@@ -138,6 +167,13 @@ public final class CleanerViewModel {
         let savedSlug = UserDefaults.standard.string(forKey: Self.githubRepoSlugKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.githubRepoSlug = savedSlug.isEmpty ? GitHubReleaseUpdater.defaultRepoSlug : savedSlug
+        if let rawCadence = UserDefaults.standard.string(forKey: Self.reminderCadenceKey),
+           let savedCadence = CleanReminderCadence(rawValue: rawCadence) {
+            self.reminderCadence = savedCadence
+        } else {
+            self.reminderCadence = .off
+        }
+        self.ignoredPaths = orchestrator.ignoreStore.loadPaths()
         if let raw = UserDefaults.standard.string(forKey: Self.languageKey),
            let savedLang = AppLanguage(rawValue: raw) {
             self.language = savedLang
@@ -706,6 +742,124 @@ public final class CleanerViewModel {
             localAIModels.removeAll { $0.id == model.id }
         }
         isCleaning = false
+    }
+
+    public func ignoreFinding(path: String) {
+        ignoredPaths = orchestrator.ignoreStore.add(path: path)
+        findings.removeAll { $0.path == path || $0.path.hasPrefix(path + "/") }
+    }
+
+    public func restoreIgnoredPath(_ path: String) {
+        ignoredPaths = orchestrator.ignoreStore.remove(path: path)
+    }
+
+    public func evictICloudFile(_ record: LargeFileRecord) async {
+        guard !isCleaning else { return }
+        isCleaning = true
+        if isDryRun {
+            statusMessage = L10n.t(
+                "Dry-Run: локальная копия \(record.name) будет удалена (файл останется в iCloud).",
+                "Dry-Run: local download of \(record.name) would be evicted (kept in iCloud).",
+                lang: language
+            )
+            isCleaning = false
+            return
+        }
+        let (ok, msg) = largeFilesScanner.evictICloudDownload(path: record.path)
+        statusMessage = msg
+        if ok {
+            largeFiles.removeAll { $0.id == record.id }
+        }
+        isCleaning = false
+    }
+
+    public func scanVMImages() async {
+        guard !isScanningVMs else { return }
+        isScanningVMs = true
+        let scanner = self.vmImagesScanner
+        let disk = orchestrator.scanner
+        let enricher = orchestrator.enricher
+        let found = await Task.detached(priority: .userInitiated) {
+            let openFiles = enricher.snapshotOpenFiles()
+            return scanner.scan(scanner: disk, openFiles: openFiles)
+        }.value
+        self.vmImages = found
+        self.isScanningVMs = false
+    }
+
+    public func trashVMImage(_ record: VMImageRecord) async {
+        guard !isCleaning, !record.isRunning else { return }
+        isCleaning = true
+        let finding = vmImagesScanner.buildRemovalFinding(for: record)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        self.lastCleanupResults = results
+        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        if !isDryRun && results.first?.succeeded == true {
+            vmImages.removeAll { $0.id == record.id }
+        }
+        isCleaning = false
+    }
+
+    public func thinTimeMachineSnapshots() async {
+        guard !isCleaning else { return }
+        isCleaning = true
+        let finding = Finding(
+            path: "/",
+            displayName: "Time Machine Local Snapshots",
+            category: "APFS Snapshots",
+            estimatedBytes: report?.metrics.purgeableBytes ?? 0,
+            risk: .safe,
+            source: .systemCollector,
+            explanation: "Прореживание локальных снимков Time Machine через штатный tmutil.",
+            consequence: "Освободит локальные снимки APFS без затрагивания внешних бэкапов.",
+            action: .nativeCommand(
+                executable: "/usr/bin/tmutil",
+                arguments: ["thinlocalsnapshots", "/", "10000000000", "4"],
+                displayCommand: "tmutil thinlocalsnapshots / 10000000000 4"
+            ),
+            isSelected: true
+        )
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        self.lastCleanupResults = results
+        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        statusMessage = results.first?.message ?? statusMessage
+        isCleaning = false
+    }
+
+    public func refreshTrashSize() async {
+        let disk = orchestrator.scanner
+        let trashPath = "\(NSHomeDirectory())/.Trash"
+        let bytes = await Task.detached(priority: .utility) {
+            disk.measurePath(trashPath)?.allocatedBytes ?? 0
+        }.value
+        self.trashSizeBytes = bytes
+    }
+
+    public func revealTrash() {
+        let url = URL(fileURLWithPath: "\(NSHomeDirectory())/.Trash")
+        NSWorkspace.shared.open(url)
+    }
+
+    public func checkScheduledReminderIfDue() {
+        let days = reminderCadence.intervalDays
+        guard days > 0 else { return }
+        let lastTs = UserDefaults.standard.double(forKey: Self.lastReminderDateKey)
+        let now = Date().timeIntervalSince1970
+        if lastTs == 0 {
+            UserDefaults.standard.set(now, forKey: Self.lastReminderDateKey)
+            return
+        }
+        if (now - lastTs) >= Double(days * 86_400) {
+            UserDefaults.standard.set(now, forKey: Self.lastReminderDateKey)
+            NativeNotifier.sendDiskAlert(
+                title: L10n.t("CliCla — Пора проверить диск", "CliCla — Time for a Disk Check", lang: language),
+                body: L10n.t(
+                    "Прошло \(days) дн. с прошлой проверки. Откройте CliCla для безопасной очистки Группы A.",
+                    "It has been \(days) days since your last check. Open CliCla for a safe Group A clean.",
+                    lang: language
+                )
+            )
+        }
     }
 
     public func loadHistory() async {

@@ -452,4 +452,52 @@ final class CliClaCoreTests: XCTestCase {
         XCTAssertEqual(entries[0].name, "big_folder")
         XCTAssertGreaterThan(entries[0].shareOfParent, 0.7)
     }
+
+    func testIgnoreListStorePersistsAndMatchesSubpaths() {
+        let storePath = tempDir.appendingPathComponent("ignore.json").path
+        let store = IgnoreListStore(filePath: storePath)
+        XCTAssertTrue(store.loadPaths().isEmpty)
+
+        let ignoredDir = tempDir.appendingPathComponent("KeepMe").path
+        let added = store.add(path: ignoredDir)
+        XCTAssertEqual(added.count, 1)
+        XCTAssertTrue(store.isIgnored(ignoredDir))
+        XCTAssertTrue(store.isIgnored("\(ignoredDir)/sub/file.bin"))
+        XCTAssertFalse(store.isIgnored(tempDir.appendingPathComponent("Other").path))
+
+        let afterRemove = store.remove(path: ignoredDir)
+        XCTAssertTrue(afterRemove.isEmpty)
+    }
+
+    func testVMImagesScannerDetectsUTMAndParallelsBundles() throws {
+        let fakeHome = tempDir.appendingPathComponent("vm_home", isDirectory: true)
+        let parallelsBundle = fakeHome.appendingPathComponent("Parallels/Ubuntu.pvm", isDirectory: true)
+        try FileManager.default.createDirectory(at: parallelsBundle, withIntermediateDirectories: true)
+        try Data(repeating: 0xAA, count: 52 * 1024 * 1024).write(to: parallelsBundle.appendingPathComponent("disk.hdd"))
+
+        let scanner = VMImagesScanner()
+        let vms = scanner.scan(homeDirectory: fakeHome.path)
+        XCTAssertEqual(vms.count, 1)
+        XCTAssertEqual(vms[0].hypervisor, .parallels)
+        XCTAssertEqual(vms[0].name, "Ubuntu.pvm")
+        XCTAssertFalse(vms[0].isRunning)
+    }
+
+    func testAPFSExtentAnalyzerDeduplicatesIdenticalCloneExtents() throws {
+        let src = tempDir.appendingPathComponent("clone_src.bin")
+        let dst = tempDir.appendingPathComponent("clone_dst.bin")
+        try Data(repeating: 0xEE, count: 256 * 1024).write(to: src)
+
+        let cp = ShellRunner.run(executable: "/bin/cp", arguments: ["-c", src.path, dst.path], timeoutSeconds: 5)
+        guard cp.exitCode == 0 else {
+            // Skip clone-specific assertion on non-APFS volumes
+            return
+        }
+
+        let analyzer = APFSExtentAnalyzer()
+        let analysis = analyzer.analyzeFiles([src.path, dst.path])
+        XCTAssertEqual(analysis.inspectedFiles, 2)
+        XCTAssertGreaterThan(analysis.totalLogicalAllocatedBytes, 0)
+        XCTAssertLessThanOrEqual(analysis.uniquePhysicalBytes, analysis.totalLogicalAllocatedBytes)
+    }
 }

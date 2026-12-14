@@ -13,6 +13,7 @@ public final class CliClaOrchestrator: Sendable {
     public let executor: ActionExecutor
     public let cacheStore: ScanCacheStore
     public let auditLogger: AuditLogger
+    public let ignoreStore: IgnoreListStore
 
     public init(
         scanner: DiskScanner = DiskScanner(),
@@ -22,7 +23,8 @@ public final class CliClaOrchestrator: Sendable {
         sanitizer: PrivacySanitizer = PrivacySanitizer(),
         cacheStore: ScanCacheStore = ScanCacheStore(),
         safetyGuard: SafetyGuard = SafetyGuard(),
-        auditLogger: AuditLogger = AuditLogger()
+        auditLogger: AuditLogger = AuditLogger(),
+        ignoreStore: IgnoreListStore = IgnoreListStore()
     ) {
         self.scanner = scanner
         self.metricsCollector = metricsCollector
@@ -33,6 +35,7 @@ public final class CliClaOrchestrator: Sendable {
         self.aiAnalyzer = AIAnalyzer(cacheStore: cacheStore)
         self.safetyGuard = safetyGuard
         self.auditLogger = auditLogger
+        self.ignoreStore = ignoreStore
         self.executor = ActionExecutor(safetyGuard: safetyGuard, auditLogger: auditLogger)
     }
 
@@ -106,7 +109,9 @@ public final class CliClaOrchestrator: Sendable {
         }
 
         onProgress?("Проверяю инварианты SafetyGuard...")
+        let ignoredPaths = ignoreStore.loadPaths()
         let guardedFindings = safetyGuard.enforce(on: allFindings)
+            .filter { !ignoreStore.isIgnored($0.path, ignoredPaths: ignoredPaths) }
             .sorted {
                 if $0.risk != $1.risk { return $0.risk < $1.risk }
                 return $0.estimatedBytes > $1.estimatedBytes

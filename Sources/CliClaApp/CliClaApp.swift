@@ -9,7 +9,11 @@ struct CliClaMacApp: App {
         WindowGroup("CliCla") {
             MainContentView(vm: vm)
                 .frame(minWidth: 960, minHeight: 640)
-                .task { await vm.startMonitorIfEnabled() }
+                .task {
+                    await vm.startMonitorIfEnabled()
+                    await vm.refreshTrashSize()
+                    vm.checkScheduledReminderIfDue()
+                }
         }
         .defaultSize(width: 1080, height: 700)
 
@@ -149,6 +153,8 @@ struct MainContentView: View {
             ProjectArtifactsView(vm: vm)
         case .aiModels:
             AIModelsView(vm: vm)
+        case .vmImages:
+            VMImagesView(vm: vm)
         case .uninstaller:
             UninstallerView(vm: vm)
         case .launchAgents:
@@ -220,6 +226,7 @@ struct MainContentView: View {
         case .duplicates: return vm.duplicateGroups.isEmpty ? nil : vm.duplicateGroups.count
         case .projectArtifacts: return vm.projectArtifacts.isEmpty ? nil : vm.projectArtifacts.count
         case .aiModels: return vm.localAIModels.isEmpty ? nil : vm.localAIModels.count
+        case .vmImages: return vm.vmImages.isEmpty ? nil : vm.vmImages.count
         case .uninstaller: return vm.installedApps.isEmpty ? nil : vm.installedApps.count
         case .launchAgents:
             let broken = vm.launchAgents.filter { !$0.programExists }.count

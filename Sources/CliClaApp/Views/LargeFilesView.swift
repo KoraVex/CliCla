@@ -185,6 +185,14 @@ struct LargeFilesView: View {
                                     .padding(.vertical, 1)
                                     .background(.secondary.opacity(0.16), in: Capsule())
                                     .foregroundStyle(.secondary)
+                                if rec.isICloudFile {
+                                    Text("iCloud")
+                                        .font(.caption2.bold())
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(.cyan.opacity(0.18), in: Capsule())
+                                        .foregroundStyle(.cyan)
+                                }
                                 if rec.ageDays >= 90 {
                                     Text(t("\(rec.ageDays) дн.", "\(rec.ageDays)d old"))
                                         .font(.caption2.bold())
@@ -205,6 +213,17 @@ struct LargeFilesView: View {
 
                         Text(ByteFormat.string(rec.allocatedBytes))
                             .font(.headline.monospacedDigit())
+
+                        if rec.isICloudFile {
+                            Button {
+                                Task { await vm.evictICloudFile(rec) }
+                            } label: {
+                                Label(t("Только в iCloud", "Keep in iCloud"), systemImage: "icloud.and.arrow.up")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(vm.isCleaning)
+                        }
 
                         Button {
                             vm.quickLook(path: rec.path)

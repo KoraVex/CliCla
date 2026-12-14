@@ -39,6 +39,7 @@ public enum L10n {
         case .duplicates: return t("Дубликаты", "Duplicates", lang: lang)
         case .projectArtifacts: return t("Сборки проектов", "Project Builds", lang: lang)
         case .aiModels: return t("AI-модели", "AI Models", lang: lang)
+        case .vmImages: return t("Виртуальные машины", "Virtual Machines", lang: lang)
         case .uninstaller: return t("Деинсталлятор", "Uninstaller", lang: lang)
         case .launchAgents: return t("Автозагрузка", "Launch Agents", lang: lang)
         case .monitor: return t("Монитор роста", "Growth Monitor", lang: lang)

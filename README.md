@@ -17,6 +17,11 @@
 
 ## Установка
 
+### Через Homebrew Cask
+```bash
+brew install --cask KoraVex/tap/clicla
+```
+
 ### Одна команда (проверенный релиз с GitHub)
 ```bash
 curl -fsSL https://github.com/KoraVex/CliCla/releases/latest/download/install-app.sh | bash
