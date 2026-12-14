@@ -17,6 +17,10 @@ struct CliClaCLI {
             await runExportScript(orchestrator: orchestrator, args: args)
         case "clean":
             await runCleanCommand(orchestrator: orchestrator, args: args)
+        case "apps":
+            runAppsCommand()
+        case "diff":
+            await runDiffCommand(orchestrator: orchestrator)
         case "history":
             await runHistory(orchestrator: orchestrator)
         case "-h", "--help", "help":
@@ -119,12 +123,39 @@ struct CliClaCLI {
         }
     }
 
+    static func runAppsCommand() {
+        print("CliCla — Умный деинсталлятор (анализ .app + хвостов по CFBundleIdentifier)\n")
+        let uninstaller = AppUninstaller()
+        let apps = uninstaller.discoverInstalledApps()
+        for app in apps.prefix(30) {
+            let tailsCount = app.relatedPaths.count
+            let tailsSize = app.relatedPaths.reduce(Int64(0)) { $0 + $1.bytes }
+            let runningTag = app.isRunning ? " [ЗАПУЩЕНО]" : ""
+            print("  • \(ByteFormat.string(app.totalBytes).padding(toLength: 10, withPad: " ", startingAt: 0)) \(app.name)\(runningTag) (app: \(ByteFormat.string(app.appBytes)), хвостов: \(tailsCount) / \(ByteFormat.string(tailsSize)))")
+        }
+    }
+
+    static func runDiffCommand(orchestrator: CliClaOrchestrator) async {
+        print("CliCla — Проверка роста папок относительно последнего SQLite-снимка...\n")
+        let monitor = DiskMonitor(cacheStore: orchestrator.cacheStore)
+        let deltas = await monitor.computeGrowthDiff(minGrowthBytes: 10 * 1024 * 1024)
+        if deltas.isEmpty {
+            print("Заметного роста папок (≥ 10 МБ) с прошлого сканирования не обнаружено.")
+            return
+        }
+        for d in deltas.prefix(20) {
+            print("  • +\(ByteFormat.string(d.deltaBytes).padding(toLength: 10, withPad: " ", startingAt: 0)) \(d.path) (стало \(ByteFormat.string(d.currentBytes)))")
+        }
+    }
+
     static func printHelp() {
         print("""
         CliCla — AI-native macOS disk auditor & safe cleaner
 
         Команды:
           clicla scan                          Полный аудит диска (read-only) + 3 метрики APFS
+          clicla apps                          Список приложений и всех их хвостов в ~/Library
+          clicla diff                          Какие папки выросли с прошлого сканирования
           clicla payload-preview               Показать байт-в-байт JSON для AI (после PII-санитизации)
           clicla export-script [--include-review]  Сгенерировать bash-скрипт для ручного запуска
           clicla clean [--execute]             Очистка Группы A (по умолчанию Dry-Run!)

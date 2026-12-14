@@ -13,6 +13,13 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
 cp "$ROOT_DIR/.build/release/CliClaApp" "$APP_DIR/Contents/MacOS/CliClaApp"
 
+# Generate native AppIcon.icns
+ICONSET_DIR="$ROOT_DIR/build/AppIcon.iconset"
+rm -rf "$ICONSET_DIR"
+swift "$ROOT_DIR/scripts/generate-icon.swift" "$ICONSET_DIR"
+iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONSET_DIR"
+
 cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,6 +29,8 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
     <string>ru</string>
     <key>CFBundleExecutable</key>
     <string>CliClaApp</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.clicla.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -33,9 +42,9 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -44,4 +53,4 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
 </plist>
 EOF
 
-echo "Done! App bundle created at: $APP_DIR"
+echo "Done! App bundle created at: $APP_DIR (v1.1.0 with AppIcon.icns)"

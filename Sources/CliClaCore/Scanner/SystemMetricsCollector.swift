@@ -151,7 +151,34 @@ public struct SystemMetricsCollector: Sendable {
             }
         }
 
-        // 4. iOS MobileSync Backups (Risk C — personal, just report if large)
+        // 4. Docker Desktop disk image (use native `docker system prune`, never raw rm -rf!)
+        let dockerPaths = ["/opt/homebrew/bin/docker", "/usr/local/bin/docker"]
+        let dockerRaw = "\(NSHomeDirectory())/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"
+        if let dockerBin = dockerPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }),
+           let node = scanner.measurePath(dockerRaw),
+           node.allocatedBytes > 1024 * 1024 * 1024 {
+            findings.append(
+                Finding(
+                    path: dockerRaw,
+                    displayName: "Docker Desktop: неиспользуемые образы и кэш",
+                    category: "VM и AI-рантаймы",
+                    estimatedBytes: node.allocatedBytes,
+                    isApproximateSize: true,
+                    risk: .review,
+                    source: .systemCollector,
+                    explanation: "Образ диска Docker VM. Очищать можно только штатной командой `docker system prune`, не удаляя Docker.raw вручную.",
+                    consequence: "Удалятся остановленные контейнеры, неиспользуемые сети и dangling-образы.",
+                    action: .nativeCommand(
+                        executable: dockerBin,
+                        arguments: ["system", "prune", "-f"],
+                        displayCommand: "docker system prune -f"
+                    ),
+                    warnings: ["Требуется запущенный Docker Desktop; освободится часть объёма внутри Docker.raw."]
+                )
+            )
+        }
+
+        // 5. iOS MobileSync Backups (Risk C — personal, just report if large)
         let mobileSyncPath = "\(NSHomeDirectory())/Library/Application Support/MobileSync/Backup"
         if let node = scanner.measurePath(mobileSyncPath), node.allocatedBytes > 500 * 1024 * 1024 {
             findings.append(

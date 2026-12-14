@@ -8,7 +8,8 @@ struct CliClaMacApp: App {
     var body: some Scene {
         WindowGroup("CliCla") {
             MainContentView(vm: vm)
-                .frame(minWidth: 940, minHeight: 620)
+                .frame(minWidth: 960, minHeight: 640)
+                .task { await vm.startMonitorIfEnabled() }
         }
         .defaultSize(width: 1080, height: 700)
 
@@ -89,6 +90,10 @@ struct MainContentView: View {
             FindingsListView(vm: vm, risk: .personal)
         case .grayZone:
             GrayZoneView(vm: vm)
+        case .uninstaller:
+            UninstallerView(vm: vm)
+        case .monitor:
+            MonitorView(vm: vm)
         case .auditLog:
             AuditLogView(vm: vm)
         case .settings:
@@ -146,6 +151,8 @@ struct MainContentView: View {
         case .review: return vm.findings(for: .review).count
         case .personal: return vm.findings(for: .personal).count
         case .grayZone: return vm.report?.grayZoneNodes.count
+        case .uninstaller: return vm.installedApps.isEmpty ? nil : vm.installedApps.count
+        case .monitor: return vm.monitorAlerts.isEmpty ? nil : vm.monitorAlerts.count
         default: return nil
         }
     }

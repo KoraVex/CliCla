@@ -9,6 +9,8 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
     case review = "Группа B — Проверить"
     case personal = "Группа C — Личное"
     case grayZone = "Серая зона"
+    case uninstaller = "Деинсталлятор"
+    case monitor = "Монитор роста"
     case auditLog = "Журнал"
     case settings = "Настройки AI"
 
@@ -21,6 +23,8 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         case .review: return "exclamationmark.triangle.fill"
         case .personal: return "lock.shield.fill"
         case .grayZone: return "sparkles"
+        case .uninstaller: return "app.badge.checkmark"
+        case .monitor: return "waveform.path.ecg"
         case .auditLog: return "clock.arrow.circlepath"
         case .settings: return "slider.horizontal.3"
         }
@@ -52,16 +56,88 @@ public final class CleanerViewModel {
         didSet { saveAIConfig() }
     }
 
+    // v1.1: Uninstaller & Monitor state
+    public var installedApps: [InstalledAppRecord] = []
+    public var isScanningApps: Bool = false
+    public var monitorSettings: MonitorSettings {
+        didSet {
+            saveMonitorSettings()
+            Task { await restartMonitor() }
+        }
+    }
+    public var recentGrowthDeltas: [FolderGrowthDelta] = []
+    public var monitorAlerts: [MonitorAlert] = []
+    public var isCheckingGrowth: Bool = false
+
     private let orchestrator = CliClaOrchestrator()
+    private let uninstaller = AppUninstaller()
+    private let diskMonitor: DiskMonitor
     private static let aiConfigKey = "clicla.aiConfig.v1"
+    private static let monitorSettingsKey = "clicla.monitorSettings.v1"
 
     public init() {
+        self.diskMonitor = DiskMonitor(cacheStore: orchestrator.cacheStore)
         if let data = UserDefaults.standard.data(forKey: Self.aiConfigKey),
            let decoded = try? JSONDecoder().decode(AIConfig.self, from: data) {
             self.aiConfig = decoded
         } else {
             self.aiConfig = AIConfig()
         }
+        if let data = UserDefaults.standard.data(forKey: Self.monitorSettingsKey),
+           let decoded = try? JSONDecoder().decode(MonitorSettings.self, from: data) {
+            self.monitorSettings = decoded
+        } else {
+            self.monitorSettings = MonitorSettings()
+        }
+    }
+
+    public func startMonitorIfEnabled() async {
+        await restartMonitor()
+    }
+
+    public func restartMonitor() async {
+        let settings = monitorSettings
+        await diskMonitor.start(settings: settings) { [weak self] alert in
+            Task { @MainActor in
+                self?.monitorAlerts.insert(alert, at: 0)
+                self?.recentGrowthDeltas = alert.topGrowers
+            }
+        }
+    }
+
+    public func runGrowthDiffNow() async {
+        guard !isCheckingGrowth else { return }
+        isCheckingGrowth = true
+        let deltas = await diskMonitor.computeGrowthDiff(minGrowthBytes: 10 * 1024 * 1024)
+        self.recentGrowthDeltas = deltas
+        self.isCheckingGrowth = false
+    }
+
+    public func scanInstalledApps() async {
+        guard !isScanningApps else { return }
+        isScanningApps = true
+        let uninstallerRef = self.uninstaller
+        let apps = await Task.detached(priority: .userInitiated) {
+            uninstallerRef.discoverInstalledApps()
+        }.value
+        self.installedApps = apps
+        self.isScanningApps = false
+    }
+
+    public func uninstallApp(_ app: InstalledAppRecord) async {
+        guard !isCleaning else { return }
+        isCleaning = true
+        let uninstallFindings = uninstaller.buildUninstallFindings(for: app, includeAppBundle: true)
+        let results = await orchestrator.executor.execute(findings: uninstallFindings, dryRun: isDryRun)
+        self.lastCleanupResults = results
+        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        if !isDryRun && results.allSatisfy(\.succeeded) {
+            installedApps.removeAll { $0.id == app.id }
+            statusMessage = "Приложение \(app.name) и его хвосты перенесены в Корзину."
+        } else if isDryRun {
+            statusMessage = "Dry-Run деинсталляции \(app.name): \(results.count) объектов."
+        }
+        isCleaning = false
     }
 
     public var selectedFindings: [Finding] {
@@ -204,6 +280,12 @@ public final class CleanerViewModel {
     private func saveAIConfig() {
         if let data = try? JSONEncoder().encode(aiConfig) {
             UserDefaults.standard.set(data, forKey: Self.aiConfigKey)
+        }
+    }
+
+    private func saveMonitorSettings() {
+        if let data = try? JSONEncoder().encode(monitorSettings) {
+            UserDefaults.standard.set(data, forKey: Self.monitorSettingsKey)
         }
     }
 }

@@ -196,4 +196,61 @@ final class CliClaCoreTests: XCTestCase {
         let history = await logger.readHistory()
         XCTAssertEqual(history.count, 2)
     }
+
+    func testDiskMonitorDiffSnapshotsFindsTopGrowers() {
+        let prev: [String: Int64] = [
+            "/Users/alice/Library/Caches/Xcode": 500_000_000,
+            "/Users/alice/.cache/stable": 200_000_000
+        ]
+        let current = [
+            ScannedNode(path: "/Users/alice/Library/Caches/Xcode", name: "Xcode", allocatedBytes: 2_500_000_000, fileCount: 100, directoryCount: 10, isDirectory: true, lastModified: Date()),
+            ScannedNode(path: "/Users/alice/.cache/stable", name: "stable", allocatedBytes: 205_000_000, fileCount: 10, directoryCount: 1, isDirectory: true, lastModified: Date()),
+            ScannedNode(path: "/Users/alice/Library/Caches/NewBig", name: "NewBig", allocatedBytes: 900_000_000, fileCount: 50, directoryCount: 2, isDirectory: true, lastModified: Date())
+        ]
+
+        let deltas = DiskMonitor.diffSnapshots(previous: prev, current: current, minGrowthBytes: 50_000_000)
+        XCTAssertEqual(deltas.count, 2)
+        XCTAssertEqual(deltas[0].name, "Xcode")
+        XCTAssertEqual(deltas[0].deltaBytes, 2_000_000_000)
+        XCTAssertEqual(deltas[1].name, "NewBig")
+        XCTAssertEqual(deltas[1].deltaBytes, 900_000_000)
+    }
+
+    func testAppUninstallerMatchesBundleIdAndLaunchAgentsWithoutFalsePositives() throws {
+        let fakeHome = tempDir.appendingPathComponent("fake_home", isDirectory: true)
+        let fm = FileManager.default
+        let appSupport = fakeHome.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let caches = fakeHome.appendingPathComponent("Library/Caches", isDirectory: true)
+        let launchAgents = fakeHome.appendingPathComponent("Library/LaunchAgents", isDirectory: true)
+        try fm.createDirectory(at: appSupport, withIntermediateDirectories: true)
+        try fm.createDirectory(at: caches, withIntermediateDirectories: true)
+        try fm.createDirectory(at: launchAgents, withIntermediateDirectories: true)
+
+        // Matching artifacts for com.acme.widgetapp ("WidgetApp")
+        let matchSupport = appSupport.appendingPathComponent("WidgetApp", isDirectory: true)
+        let matchCache = caches.appendingPathComponent("com.acme.widgetapp", isDirectory: true)
+        let unrelatedDir = appSupport.appendingPathComponent("OtherApp", isDirectory: true)
+        try fm.createDirectory(at: matchSupport, withIntermediateDirectories: true)
+        try fm.createDirectory(at: matchCache, withIntermediateDirectories: true)
+        try fm.createDirectory(at: unrelatedDir, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 8192).write(to: matchSupport.appendingPathComponent("data.bin"))
+
+        let plistURL = launchAgents.appendingPathComponent("com.acme.widgetapp.helper.plist")
+        let plistDict: NSDictionary = ["Label": "com.acme.widgetapp.helper", "Program": "/Applications/WidgetApp.app/Contents/MacOS/WidgetApp"]
+        plistDict.write(to: plistURL, atomically: true)
+
+        let uninstaller = AppUninstaller(homeDirectory: fakeHome.path)
+        let artifacts = uninstaller.findRelatedArtifacts(
+            bundleId: "com.acme.widgetapp",
+            appName: "WidgetApp",
+            execName: "WidgetApp"
+        )
+
+        let paths = Set(artifacts.map(\.path))
+        XCTAssertTrue(paths.contains(matchSupport.path))
+        XCTAssertTrue(paths.contains(matchCache.path))
+        XCTAssertTrue(paths.contains(plistURL.path))
+        XCTAssertFalse(paths.contains(unrelatedDir.path), "Unrelated folder must never be matched")
+        XCTAssertEqual(artifacts.first(where: { $0.path == plistURL.path })?.launchdLabel, "com.acme.widgetapp.helper")
+    }
 }

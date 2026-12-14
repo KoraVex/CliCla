@@ -196,8 +196,94 @@ public enum DefaultRules {
             consequence: "Пересоберутся при следующем `go build`.",
             preferDirectUnlink: true
         ),
+        CleanupRule(
+            id: "cache.uv",
+            relativePath: "Library/Caches/uv",
+            displayName: "Кэш Python uv",
+            category: "Инструменты разработки",
+            risk: .safe,
+            explanation: "Кэш пакетов и wheel-файлов менеджера uv.",
+            consequence: "Перекачается при следующей установке зависимостей.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.bun",
+            relativePath: ".bun/install/cache",
+            displayName: "Кэш пакетов Bun",
+            category: "Инструменты разработки",
+            risk: .safe,
+            explanation: "Глобальный кэш установленных пакетов Bun.",
+            consequence: "Перекачается при `bun install`.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.pnpm",
+            relativePath: "Library/pnpm/store",
+            displayName: "Хранилище кэша pnpm",
+            category: "Инструменты разработки",
+            risk: .review,
+            explanation: "Глобальный content-addressable store pnpm (использует APFS-клоны/хардлинки).",
+            consequence: "После удаления `pnpm install` перекачает пакеты; проекты с хардлинками сохранят файлы."
+        ),
+        CleanupRule(
+            id: "cache.coresimulator",
+            relativePath: "Library/Developer/CoreSimulator/Caches",
+            displayName: "Кэш CoreSimulator (Xcode)",
+            category: "Xcode / Разработка",
+            risk: .safe,
+            explanation: "Временные dyld-кэши симуляторов iOS.",
+            consequence: "Пересоздадутся автоматически при следующем запуске симулятора.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.jetbrains",
+            relativePath: "Library/Caches/JetBrains",
+            displayName: "Кэш IDE JetBrains",
+            category: "Инструменты разработки",
+            risk: .safe,
+            explanation: "Индексы и кэши IntelliJ / PyCharm / WebStorm.",
+            consequence: "IDE переиндексирует проекты при следующем открытии.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.deno",
+            relativePath: "Library/Caches/deno",
+            displayName: "Кэш Deno",
+            category: "Инструменты разработки",
+            risk: .safe,
+            explanation: "Закэшированные модули и скомпилированные скрипты Deno.",
+            consequence: "Перекачаются при следующем запуске.",
+            preferDirectUnlink: true
+        ),
 
         // --- Risk B: Heavy Dev/AI VMs, SDKs & Toolchains (Require User Review) ---
+        CleanupRule(
+            id: "dev.xcode_archives",
+            relativePath: "Library/Developer/Xcode/Archives",
+            displayName: "Архивы сборок Xcode (.xcarchive)",
+            category: "Xcode / Разработка",
+            risk: .review,
+            explanation: "Старые релизные архивы приложений Xcode и dSYM-символы.",
+            consequence: "Удалятся старые архивы сборок; проверьте, нужны ли dSYM для краш-репортов."
+        ),
+        CleanupRule(
+            id: "dev.ollama_models",
+            relativePath: ".ollama/models",
+            displayName: "Локальные модели Ollama",
+            category: "VM и AI-рантаймы",
+            risk: .review,
+            explanation: "Скачанные веса локальных LLM для Ollama.",
+            consequence: "Модели придётся скачать повторно через `ollama pull`."
+        ),
+        CleanupRule(
+            id: "dev.android_sdk",
+            relativePath: "Library/Android/sdk",
+            displayName: "Android SDK и эмуляторы",
+            category: "Инструменты разработки",
+            risk: .review,
+            explanation: "Платформы, NDK и образы Android-эмуляторов.",
+            consequence: "Удаляйте только если не разрабатываете под Android."
+        ),
         CleanupRule(
             id: "dev.claude_vm",
             relativePath: "Library/Application Support/Claude/vm_bundles",

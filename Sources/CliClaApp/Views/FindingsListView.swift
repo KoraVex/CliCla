@@ -1,12 +1,21 @@
 import SwiftUI
+import AppKit
 import CliClaCore
 
 struct FindingsListView: View {
     @Bindable var vm: CleanerViewModel
     let risk: RiskLevel
+    @State private var searchText: String = ""
 
     var body: some View {
-        let items = vm.findings(for: risk)
+        let allItems = vm.findings(for: risk)
+        let items = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? allItems
+            : allItems.filter {
+                $0.displayName.localizedCaseInsensitiveContains(searchText)
+                || $0.path.localizedCaseInsensitiveContains(searchText)
+                || $0.category.localizedCaseInsensitiveContains(searchText)
+            }
         VStack(spacing: 0) {
             if items.isEmpty {
                 ContentUnavailableView(
@@ -25,6 +34,7 @@ struct FindingsListView: View {
                 .listStyle(.inset)
             }
         }
+        .searchable(text: $searchText, prompt: "Фильтр по пути или названию...")
         .navigationTitle(risk.title)
         .toolbar {
             if risk == .safe {
@@ -103,6 +113,13 @@ private struct FindingRow: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.trailing)
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
+                } label: {
+                    Label("Finder", systemImage: "folder")
+                        .font(.caption2)
+                }
+                .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, 6)
@@ -167,6 +184,12 @@ struct GrayZoneView: View {
                         Spacer()
                         Text(ByteFormat.string(node.allocatedBytes, approximate: node.hasHardlinksDeduplicated))
                             .font(.headline.monospacedDigit())
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: node.path)])
+                        } label: {
+                            Image(systemName: "folder")
+                        }
+                        .buttonStyle(.borderless)
                     }
                     .padding(.vertical, 4)
                 }
