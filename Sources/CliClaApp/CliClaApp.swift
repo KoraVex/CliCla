@@ -28,6 +28,9 @@ struct CliClaMacApp: App {
                 Button("Запустить аудит") {
                     Task { await vm.runScan() }
                 }
+                Button("Проверить обновления...") {
+                    vm.showUpdateSheet = true
+                }
                 Button("Выйти из CliCla") {
                     NSApplication.shared.terminate(nil)
                 }
@@ -66,6 +69,21 @@ struct MainContentView: View {
         }
         .sheet(isPresented: $vm.showPayloadInspector) {
             PayloadInspectorSheet(payload: vm.currentPayload)
+        }
+        .sheet(isPresented: $vm.showUpdateSheet) {
+            UpdateSheetView(vm: vm)
+        }
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    vm.showUpdateSheet = true
+                } label: {
+                    Label(
+                        L10n.t("Обновления", "Updates", lang: vm.language),
+                        systemImage: (vm.localRepoCheck?.updateAvailable == true) ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath"
+                    )
+                }
+            }
         }
         .alert("Подтвердите реальную очистку", isPresented: $vm.showConfirmRealClean) {
             Button("Отмена", role: .cancel) {}

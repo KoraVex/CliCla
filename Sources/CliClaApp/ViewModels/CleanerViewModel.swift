@@ -62,12 +62,26 @@ public final class CleanerViewModel {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey) }
     }
 
-    // v1.1 + v1.2: Uninstaller, LaunchAgents & Monitor state
+    // v1.1 + v1.2 + v1.4: Uninstaller, LaunchAgents, Monitor & Dual Updater state
     public var installedApps: [InstalledAppRecord] = []
     public var isScanningApps: Bool = false
     public var launchAgents: [LaunchAgentItem] = []
     public var launchAtLogin: Bool = false
     public var rulesExportMessage: String?
+
+    public var showUpdateSheet: Bool = false
+    public var sourceRepoPath: String {
+        didSet { UserDefaults.standard.set(sourceRepoPath, forKey: Self.sourceRepoPathKey) }
+    }
+    public var githubRepoSlug: String {
+        didSet { UserDefaults.standard.set(githubRepoSlug, forKey: Self.githubRepoSlugKey) }
+    }
+    public var localRepoCheck: LocalRepoCheckResult?
+    public var githubUpdateStatus: GitHubUpdateStatus?
+    public var isCheckingUpdates: Bool = false
+    public var isUpdatingApp: Bool = false
+    public var updateLogOutput: String = ""
+
     public var monitorSettings: MonitorSettings {
         didSet {
             saveMonitorSettings()
@@ -81,13 +95,19 @@ public final class CleanerViewModel {
     private let orchestrator = CliClaOrchestrator()
     private let uninstaller = AppUninstaller()
     private let launchAgentsManager = LaunchAgentsManager()
+    private let localRepoUpdater = LocalRepoUpdater()
+    private let githubUpdater = GitHubReleaseUpdater()
     private let diskMonitor: DiskMonitor
     private static let aiConfigKey = "clicla.aiConfig.v1"
     private static let monitorSettingsKey = "clicla.monitorSettings.v1"
     private static let languageKey = "clicla.language.v1"
+    private static let sourceRepoPathKey = "clicla.sourceRepoPath.v1"
+    private static let githubRepoSlugKey = "clicla.githubRepoSlug.v1"
 
     public init() {
         self.diskMonitor = DiskMonitor(cacheStore: orchestrator.cacheStore)
+        self.sourceRepoPath = UserDefaults.standard.string(forKey: Self.sourceRepoPathKey) ?? ""
+        self.githubRepoSlug = UserDefaults.standard.string(forKey: Self.githubRepoSlugKey) ?? ""
         if let raw = UserDefaults.standard.string(forKey: Self.languageKey),
            let savedLang = AppLanguage(rawValue: raw) {
             self.language = savedLang
@@ -176,6 +196,76 @@ public final class CleanerViewModel {
             try? data.write(to: URL(fileURLWithPath: rulesPath), options: .atomic)
             rulesExportMessage = "Правила сохранены в \(rulesPath)"
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rulesPath)])
+        }
+    }
+
+    public func pickSourceRepoFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Выбрать репозиторий CliCla"
+        if panel.runModal() == .OK, let url = panel.url {
+            sourceRepoPath = url.path
+            Task { await checkLocalRepoUpdate() }
+        }
+    }
+
+    public func checkLocalRepoUpdate() async {
+        guard !sourceRepoPath.isEmpty else { return }
+        isCheckingUpdates = true
+        let res = await localRepoUpdater.check(repoPath: sourceRepoPath, allowNetworkFetch: true)
+        switch res {
+        case .success(let check):
+            self.localRepoCheck = check
+        case .failure(let err):
+            self.updateLogOutput = err.localizedDescription
+        }
+        isCheckingUpdates = false
+    }
+
+    public func runLocalRepoUpdate(force: Bool = false) async {
+        guard !sourceRepoPath.isEmpty, !isUpdatingApp else { return }
+        isUpdatingApp = true
+        updateLogOutput = "Запускаю update.sh...\n"
+
+        let outcome = await localRepoUpdater.runUpdate(
+            repoPath: sourceRepoPath,
+            fromAppPID: ProcessInfo.processInfo.processIdentifier,
+            noPull: false,
+            force: force
+        ) { [weak self] text in
+            Task { @MainActor in
+                self?.updateLogOutput = text
+            }
+        }
+
+        switch outcome {
+        case .relaunchScheduled(let log):
+            updateLogOutput = log + "\nПерезапускаю CliCla..."
+            try? await Task.sleep(for: .milliseconds(300))
+            NSApplication.shared.terminate(nil)
+        case .upToDate(let log), .completed(let log):
+            updateLogOutput = log
+            await checkLocalRepoUpdate()
+        case .failed(let err):
+            updateLogOutput = "Ошибка обновления:\n\(err)"
+        }
+        isUpdatingApp = false
+    }
+
+    public func checkGitHubRelease() async {
+        isCheckingUpdates = true
+        self.githubUpdateStatus = await githubUpdater.checkLatestRelease(repoSlug: githubRepoSlug)
+        isCheckingUpdates = false
+    }
+
+    public func relaunchInstalledApp() {
+        let appURL = URL(fileURLWithPath: "/Applications/CliCla.app")
+        NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, _ in
+            Task { @MainActor in
+                NSApplication.shared.terminate(nil)
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 import XCTest
 import Foundation
 import Darwin
+import CryptoKit
 @testable import CliClaCore
 
 final class CliClaCoreTests: XCTestCase {
@@ -285,5 +286,45 @@ final class CliClaCoreTests: XCTestCase {
         XCTAssertEqual(agents[1].label, "com.valid.echo")
         XCTAssertTrue(agents[1].programExists)
         XCTAssertEqual(mgr.buildRemovalFinding(for: agents[1]).risk, .review)
+    }
+
+    func testVersionFileMatchesCodeAndSemVerComparison() throws {
+        // Locate repo VERSION file relative to test file
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // CliClaCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+        let versionPath = repoRoot.appendingPathComponent("VERSION")
+        let versionOnDisk = try String(contentsOf: versionPath, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        XCTAssertEqual(versionOnDisk, CliClaVersion.current, "VERSION file must match CliClaVersion.current")
+        XCTAssertLessThan(CliClaVersion.compareSemVer("1.3.0", "1.4.0"), 0)
+        XCTAssertGreaterThan(CliClaVersion.compareSemVer("v1.4.0", "1.4.0-rc.1"), 0)
+        XCTAssertEqual(CliClaVersion.compareSemVer("v1.4.0", "1.4.0"), 0)
+    }
+
+    func testGitHubUpdaterRestartRequiredAndCryptoVerification() async throws {
+        let priv = Curve25519.Signing.PrivateKey()
+        let pubB64 = priv.publicKey.rawRepresentation.base64EncodedString()
+        let updater = GitHubReleaseUpdater(trustedPublicKeysBase64: [pubB64])
+
+        // 1. On-disk version newer than running process MUST yield restartRequired
+        let status = await updater.checkLatestRelease(
+            repoSlug: "example/clicla",
+            runningVersion: "1.3.0",
+            installedVersion: "1.4.0"
+        )
+        XCTAssertEqual(status, .restartRequired(running: "1.3.0", installed: "1.4.0"))
+
+        // 2. SHA-256 and Ed25519 signature verification
+        let payload = Data("clicla-release-archive".utf8)
+        let sha = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+        XCTAssertTrue(updater.verifySHA256(data: payload, expectedHex: "\(sha)  CliCla.zip\n"))
+        XCTAssertFalse(updater.verifySHA256(data: payload, expectedHex: "deadbeef"))
+
+        let sig = try priv.signature(for: payload)
+        XCTAssertTrue(updater.verifyEd25519(data: payload, signatureData: sig))
+        XCTAssertFalse(updater.verifyEd25519(data: Data("tampered".utf8), signatureData: sig))
     }
 }
