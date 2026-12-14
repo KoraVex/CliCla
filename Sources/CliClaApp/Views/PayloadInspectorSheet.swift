@@ -115,6 +115,30 @@ struct SettingsView: View {
                 SecureField("API-ключ (не нужен для Ollama/LM Studio)", text: $vm.aiConfig.apiKey)
             }
 
+            Section("Система и правила") {
+                Toggle("Запускать CliCla при входе в систему", isOn: Binding(
+                    get: { vm.launchAtLogin },
+                    set: { vm.setLaunchAtLogin($0) }
+                ))
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Пользовательская база правил (rules.json)")
+                        Text("Экспортируйте встроенные правила (\(DefaultRules.builtInRules.count) шт.), чтобы добавлять свои пути без пересборки.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Экспортировать и открыть") {
+                        vm.exportDefaultRulesAndReveal()
+                    }
+                }
+                if let msg = vm.rulesExportMessage {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+            }
+
             Section("Гарантии безопасности") {
                 Label("Потолок риска для AI: максимум Группа B (никогда не удаляется автоматически).", systemImage: "shield.lefthalf.filled")
                 Label("Личные папки (Documents, Desktop, Downloads, .ssh, .aws, Keychains) никогда не покидают устройство.", systemImage: "lock.fill")

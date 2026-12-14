@@ -92,6 +92,8 @@ struct MainContentView: View {
             GrayZoneView(vm: vm)
         case .uninstaller:
             UninstallerView(vm: vm)
+        case .launchAgents:
+            LaunchAgentsView(vm: vm)
         case .monitor:
             MonitorView(vm: vm)
         case .auditLog:
@@ -152,6 +154,9 @@ struct MainContentView: View {
         case .personal: return vm.findings(for: .personal).count
         case .grayZone: return vm.report?.grayZoneNodes.count
         case .uninstaller: return vm.installedApps.isEmpty ? nil : vm.installedApps.count
+        case .launchAgents:
+            let broken = vm.launchAgents.filter { !$0.programExists }.count
+            return broken > 0 ? broken : nil
         case .monitor: return vm.monitorAlerts.isEmpty ? nil : vm.monitorAlerts.count
         default: return nil
         }

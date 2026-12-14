@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import ServiceManagement
 import CliClaCore
 
 public enum SidebarSection: String, CaseIterable, Identifiable {
@@ -10,9 +11,10 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
     case personal = "Группа C — Личное"
     case grayZone = "Серая зона"
     case uninstaller = "Деинсталлятор"
+    case launchAgents = "Автозагрузка"
     case monitor = "Монитор роста"
     case auditLog = "Журнал"
-    case settings = "Настройки AI"
+    case settings = "Настройки"
 
     public var id: String { rawValue }
 
@@ -24,6 +26,7 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         case .personal: return "lock.shield.fill"
         case .grayZone: return "sparkles"
         case .uninstaller: return "app.badge.checkmark"
+        case .launchAgents: return "bolt.badge.checkmark"
         case .monitor: return "waveform.path.ecg"
         case .auditLog: return "clock.arrow.circlepath"
         case .settings: return "slider.horizontal.3"
@@ -56,9 +59,12 @@ public final class CleanerViewModel {
         didSet { saveAIConfig() }
     }
 
-    // v1.1: Uninstaller & Monitor state
+    // v1.1 + v1.2: Uninstaller, LaunchAgents & Monitor state
     public var installedApps: [InstalledAppRecord] = []
     public var isScanningApps: Bool = false
+    public var launchAgents: [LaunchAgentItem] = []
+    public var launchAtLogin: Bool = false
+    public var rulesExportMessage: String?
     public var monitorSettings: MonitorSettings {
         didSet {
             saveMonitorSettings()
@@ -71,12 +77,16 @@ public final class CleanerViewModel {
 
     private let orchestrator = CliClaOrchestrator()
     private let uninstaller = AppUninstaller()
+    private let launchAgentsManager = LaunchAgentsManager()
     private let diskMonitor: DiskMonitor
     private static let aiConfigKey = "clicla.aiConfig.v1"
     private static let monitorSettingsKey = "clicla.monitorSettings.v1"
 
     public init() {
         self.diskMonitor = DiskMonitor(cacheStore: orchestrator.cacheStore)
+        if Bundle.main.bundleIdentifier != nil {
+            self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        }
         if let data = UserDefaults.standard.data(forKey: Self.aiConfigKey),
            let decoded = try? JSONDecoder().decode(AIConfig.self, from: data) {
             self.aiConfig = decoded
@@ -92,16 +102,70 @@ public final class CleanerViewModel {
     }
 
     public func startMonitorIfEnabled() async {
+        NativeNotifier.requestPermissionIfBundled()
         await restartMonitor()
     }
 
     public func restartMonitor() async {
         let settings = monitorSettings
         await diskMonitor.start(settings: settings) { [weak self] alert in
+            NativeNotifier.sendDiskAlert(title: "CliCla — Место на диске", body: alert.summary)
             Task { @MainActor in
                 self?.monitorAlerts.insert(alert, at: 0)
                 self?.recentGrowthDeltas = alert.topGrowers
             }
+        }
+    }
+
+    public func refreshLaunchAgents() async {
+        let mgr = self.launchAgentsManager
+        let agents = await Task.detached(priority: .userInitiated) {
+            mgr.listUserAgents()
+        }.value
+        self.launchAgents = agents
+    }
+
+    public func removeLaunchAgent(_ agent: LaunchAgentItem) async {
+        let finding = launchAgentsManager.buildRemovalFinding(for: agent)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        self.lastCleanupResults = results
+        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        if !isDryRun && results.allSatisfy(\.succeeded) {
+            launchAgents.removeAll { $0.id == agent.id }
+            statusMessage = "Агент \(agent.label) выгружен и перенесён в Корзину."
+        } else if isDryRun {
+            statusMessage = "Dry-Run: агент \(agent.label) готов к выгрузке."
+        }
+    }
+
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        guard Bundle.main.bundleIdentifier != nil else {
+            rulesExportMessage = "Автозапуск доступен только при запуске из бандла CliCla.app."
+            return
+        }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        } catch {
+            errorBanner = "Не удалось изменить автозапуск: \(error.localizedDescription)"
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        }
+    }
+
+    public func exportDefaultRulesAndReveal() {
+        let supportDir = "\(NSHomeDirectory())/Library/Application Support/CliCla"
+        let rulesPath = "\(supportDir)/rules.json"
+        try? FileManager.default.createDirectory(atPath: supportDir, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        if let data = try? encoder.encode(DefaultRules.builtInRules) {
+            try? data.write(to: URL(fileURLWithPath: rulesPath), options: .atomic)
+            rulesExportMessage = "Правила сохранены в \(rulesPath)"
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rulesPath)])
         }
     }
 

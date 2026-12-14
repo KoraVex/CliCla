@@ -15,6 +15,7 @@ struct DashboardView: View {
                     }
 
                     metricsGrid(report.metrics, report: report)
+                    storageBarCard(report)
                     summaryGroupsSection(report)
                 } else {
                     emptyStateCard
@@ -116,6 +117,61 @@ struct DashboardView: View {
                 .lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func storageBarCard(_ report: ScanReport) -> some View {
+        let total = max(Int64(1), report.metrics.totalBytes)
+        let safeBytes = report.safeReclaimableBytes
+        let reviewBytes = vm.findings(for: .review).reduce(Int64(0)) { $0 + $1.estimatedBytes }
+        let grayBytes = report.grayZoneNodes.reduce(Int64(0)) { $0 + $1.allocatedBytes }
+        let purgeable = report.metrics.purgeableBytes
+        let freeBytes = report.metrics.availableBytes
+        let otherUsed = max(Int64(0), report.metrics.physicallyUsedBytes - safeBytes - reviewBytes - grayBytes)
+
+        let segments: [(label: String, bytes: Int64, color: Color)] = [
+            ("Система и файлы", otherUsed, .secondary.opacity(0.55)),
+            ("Серая зона", grayBytes, .indigo),
+            ("Проверить (B)", reviewBytes, .orange),
+            ("Безопасно (A)", safeBytes, .green),
+            ("Purgeable", purgeable, .purple),
+            ("Свободно", freeBytes, .gray.opacity(0.18))
+        ]
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Карта диска (\(ByteFormat.string(total)))")
+                .font(.headline)
+
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                        let frac = max(0, Double(seg.bytes) / Double(total))
+                        if frac > 0.004 {
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(seg.color)
+                                .frame(width: max(4, geo.size.width * frac - 2))
+                                .help("\(seg.label): \(ByteFormat.string(seg.bytes))")
+                        }
+                    }
+                }
+            }
+            .frame(height: 18)
+
+            HStack(spacing: 14) {
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(seg.color)
+                            .frame(width: 8, height: 8)
+                        Text("\(seg.label): \(ByteFormat.string(seg.bytes))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .lineLimit(1)
+        }
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }

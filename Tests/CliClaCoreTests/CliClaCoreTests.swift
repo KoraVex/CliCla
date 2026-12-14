@@ -253,4 +253,37 @@ final class CliClaCoreTests: XCTestCase {
         XCTAssertFalse(paths.contains(unrelatedDir.path), "Unrelated folder must never be matched")
         XCTAssertEqual(artifacts.first(where: { $0.path == plistURL.path })?.launchdLabel, "com.acme.widgetapp.helper")
     }
+
+    func testLaunchAgentsManagerDetectsBrokenVsValidAgents() throws {
+        let fakeHome = tempDir.appendingPathComponent("agents_home", isDirectory: true)
+        let agentsDir = fakeHome.appendingPathComponent("Library/LaunchAgents", isDirectory: true)
+        try FileManager.default.createDirectory(at: agentsDir, withIntermediateDirectories: true)
+
+        let brokenPlist: NSDictionary = [
+            "Label": "com.deleted.ghost",
+            "Program": "/Applications/GhostApp.app/Contents/MacOS/GhostApp",
+            "RunAtLoad": true
+        ]
+        brokenPlist.write(to: agentsDir.appendingPathComponent("com.deleted.ghost.plist"), atomically: true)
+
+        let validPlist: NSDictionary = [
+            "Label": "com.valid.echo",
+            "ProgramArguments": ["/bin/echo", "ok"],
+            "KeepAlive": false
+        ]
+        validPlist.write(to: agentsDir.appendingPathComponent("com.valid.echo.plist"), atomically: true)
+
+        let mgr = LaunchAgentsManager(homeDirectory: fakeHome.path)
+        let agents = mgr.listUserAgents()
+
+        XCTAssertEqual(agents.count, 2)
+        // Broken agent sorted first
+        XCTAssertEqual(agents[0].label, "com.deleted.ghost")
+        XCTAssertFalse(agents[0].programExists)
+        XCTAssertEqual(mgr.buildRemovalFinding(for: agents[0]).risk, .safe)
+
+        XCTAssertEqual(agents[1].label, "com.valid.echo")
+        XCTAssertTrue(agents[1].programExists)
+        XCTAssertEqual(mgr.buildRemovalFinding(for: agents[1]).risk, .review)
+    }
 }
