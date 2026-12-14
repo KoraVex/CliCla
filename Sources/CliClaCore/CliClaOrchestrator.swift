@@ -50,6 +50,7 @@ public final class CliClaOrchestrator: Sendable {
     public func runScan(
         roots: [String] = CliClaOrchestrator.defaultScanRoots,
         aiConfig: AIConfig? = nil,
+        cancellationToken: ScanCancellationToken? = nil,
         onProgress: (@Sendable (String) -> Void)? = nil
     ) async -> ScanReport {
         let start = CFAbsoluteTimeGetCurrent()
@@ -59,7 +60,7 @@ public final class CliClaOrchestrator: Sendable {
             (metricsCollector.collectVolumeMetrics(), metricsCollector.hasFullDiskAccess())
         }.value
         async let scanTask = Task.detached(priority: .userInitiated) { [scanner] in
-            scanner.scanRoots(roots)
+            scanner.scanRoots(roots, cancellationToken: cancellationToken)
         }.value
         async let openFilesTask = Task.detached(priority: .userInitiated) { [enricher] in
             enricher.snapshotOpenFiles()

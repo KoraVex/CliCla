@@ -60,6 +60,15 @@ struct DashboardView: View {
                 .controlSize(.large)
                 .disabled(vm.isCleaning || vm.isScanning)
             }
+            if vm.isScanning {
+                Button(role: .cancel) {
+                    vm.cancelActiveScan()
+                } label: {
+                    Label(t("Отмена", "Cancel"), systemImage: "xmark.circle")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+            }
             Button {
                 Task { await vm.runScan() }
             } label: {

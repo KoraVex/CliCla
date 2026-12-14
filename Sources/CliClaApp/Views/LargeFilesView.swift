@@ -7,7 +7,9 @@ struct LargeFilesView: View {
     @State private var searchText: String = ""
     @State private var selectedCategory: LargeFileCategory? = nil
     @State private var minAgeDays: Int = 0
+    @State private var selectedIDs = Set<String>()
     @State private var filePendingTrash: LargeFileRecord?
+    @State private var showConfirmBatchTrash: Bool = false
 
     private func t(_ ru: String, _ en: String) -> String {
         L10n.t(ru, en, lang: vm.language)
@@ -103,6 +105,41 @@ struct LargeFilesView: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+
+                if !selectedIDs.isEmpty {
+                    let selectedRecords = items.filter { selectedIDs.contains($0.id) }
+                    let selBytes = selectedRecords.reduce(Int64(0)) { $0 + $1.allocatedBytes }
+                    HStack(spacing: 10) {
+                        Text(t(
+                            "Выбрано: \(selectedRecords.count) (\(ByteFormat.string(selBytes)))",
+                            "Selected: \(selectedRecords.count) (\(ByteFormat.string(selBytes)))"
+                        ))
+                        .font(.caption.bold())
+                        Spacer()
+                        Button(t("Снять выбор", "Clear")) { selectedIDs.removeAll() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        Button(role: .destructive) {
+                            if vm.isDryRun {
+                                Task {
+                                    await vm.trashLargeFiles(selectedRecords)
+                                    selectedIDs.removeAll()
+                                }
+                            } else {
+                                showConfirmBatchTrash = true
+                            }
+                        } label: {
+                            Label(
+                                vm.isDryRun ? "Dry-Run (\(selectedRecords.count))" : t("В Корзину (\(selectedRecords.count))", "Trash Selected (\(selectedRecords.count))"),
+                                systemImage: "trash"
+                            )
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(vm.isDryRun ? .blue : .red)
+                        .controlSize(.small)
+                        .disabled(vm.isCleaning)
+                    }
+                }
             }
             .padding(16)
 
@@ -120,6 +157,18 @@ struct LargeFilesView: View {
             } else {
                 List(items) { rec in
                     HStack(spacing: 12) {
+                        Button {
+                            if selectedIDs.contains(rec.id) {
+                                selectedIDs.remove(rec.id)
+                            } else {
+                                selectedIDs.insert(rec.id)
+                            }
+                        } label: {
+                            Image(systemName: selectedIDs.contains(rec.id) ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(selectedIDs.contains(rec.id) ? Color.accentColor : .secondary)
+                        }
+                        .buttonStyle(.plain)
+
                         Image(systemName: rec.category.systemImage)
                             .font(.title3)
                             .foregroundStyle(.secondary)
@@ -156,6 +205,14 @@ struct LargeFilesView: View {
 
                         Text(ByteFormat.string(rec.allocatedBytes))
                             .font(.headline.monospacedDigit())
+
+                        Button {
+                            vm.quickLook(path: rec.path)
+                        } label: {
+                            Image(systemName: "eye")
+                        }
+                        .buttonStyle(.borderless)
+                        .help(t("Быстрый просмотр (Quick Look)", "Quick Look"))
 
                         Button {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rec.path)])
@@ -210,6 +267,18 @@ struct LargeFilesView: View {
                     "File \(rec.name) will be \(vm.isDryRun ? "checked in Dry-Run mode" : "moved to Trash (recoverable)")."
                 ))
             }
+        }
+        .alert(t("Перенести выбранные файлы в Корзину?", "Move selected files to Trash?"), isPresented: $showConfirmBatchTrash) {
+            Button(t("Отмена", "Cancel"), role: .cancel) {}
+            Button(t("В Корзину (\(selectedIDs.count))", "Move to Trash (\(selectedIDs.count))"), role: .destructive) {
+                let batch = items.filter { selectedIDs.contains($0.id) }
+                Task {
+                    await vm.trashLargeFiles(batch)
+                    selectedIDs.removeAll()
+                }
+            }
+        } message: {
+            Text(t("Выбранные файлы будут перенесены в Корзину (можно восстановить).", "Selected files will be moved to Trash (recoverable)."))
         }
     }
 }

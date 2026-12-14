@@ -7,7 +7,9 @@ struct ProjectArtifactsView: View {
     @State private var searchText: String = ""
     @State private var minInactiveDays: Int = 0
     @State private var hideActiveProjects: Bool = false
+    @State private var selectedIDs = Set<String>()
     @State private var artifactPendingTrash: ProjectArtifactRecord?
+    @State private var showConfirmBatchTrash: Bool = false
 
     private func t(_ ru: String, _ en: String) -> String {
         L10n.t(ru, en, lang: vm.language)
@@ -74,6 +76,41 @@ struct ProjectArtifactsView: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+
+                if !selectedIDs.isEmpty {
+                    let selectedRecords = items.filter { selectedIDs.contains($0.id) }
+                    let selBytes = selectedRecords.reduce(Int64(0)) { $0 + $1.allocatedBytes }
+                    HStack(spacing: 10) {
+                        Text(t(
+                            "Выбрано: \(selectedRecords.count) (\(ByteFormat.string(selBytes)))",
+                            "Selected: \(selectedRecords.count) (\(ByteFormat.string(selBytes)))"
+                        ))
+                        .font(.caption.bold())
+                        Spacer()
+                        Button(t("Снять выбор", "Clear")) { selectedIDs.removeAll() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        Button(role: .destructive) {
+                            if vm.isDryRun {
+                                Task {
+                                    await vm.trashProjectArtifacts(selectedRecords)
+                                    selectedIDs.removeAll()
+                                }
+                            } else {
+                                showConfirmBatchTrash = true
+                            }
+                        } label: {
+                            Label(
+                                vm.isDryRun ? "Dry-Run (\(selectedRecords.count))" : t("В Корзину (\(selectedRecords.count))", "Trash Selected (\(selectedRecords.count))"),
+                                systemImage: "trash"
+                            )
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(vm.isDryRun ? .blue : .red)
+                        .controlSize(.small)
+                        .disabled(vm.isCleaning)
+                    }
+                }
             }
             .padding(16)
 
@@ -91,6 +128,18 @@ struct ProjectArtifactsView: View {
             } else {
                 List(items) { rec in
                     HStack(spacing: 12) {
+                        Button {
+                            if selectedIDs.contains(rec.id) {
+                                selectedIDs.remove(rec.id)
+                            } else {
+                                selectedIDs.insert(rec.id)
+                            }
+                        } label: {
+                            Image(systemName: selectedIDs.contains(rec.id) ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(selectedIDs.contains(rec.id) ? Color.accentColor : .secondary)
+                        }
+                        .buttonStyle(.plain)
+
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text("\(rec.projectName) / \(rec.artifactName)")
@@ -182,6 +231,18 @@ struct ProjectArtifactsView: View {
                     "\(rec.projectName)/\(rec.artifactName) (\(rec.ecosystem)) will be moved to Trash. Project source code is untouched."
                 ))
             }
+        }
+        .alert(t("Перенести выбранные папки сборок в Корзину?", "Move selected build folders to Trash?"), isPresented: $showConfirmBatchTrash) {
+            Button(t("Отмена", "Cancel"), role: .cancel) {}
+            Button(t("В Корзину (\(selectedIDs.count))", "Move to Trash (\(selectedIDs.count))"), role: .destructive) {
+                let batch = items.filter { selectedIDs.contains($0.id) }
+                Task {
+                    await vm.trashProjectArtifacts(batch)
+                    selectedIDs.removeAll()
+                }
+            }
+        } message: {
+            Text(t("Исходный код проектов не затрагивается; папки сборок перенесутся в Корзину.", "Project source code is untouched; build folders will be moved to Trash."))
         }
     }
 }

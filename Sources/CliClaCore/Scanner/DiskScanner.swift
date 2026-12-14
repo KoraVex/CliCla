@@ -1,6 +1,26 @@
 import Foundation
 import Darwin
 
+/// Thread-safe cooperative cancellation token for long-running disk scans.
+public final class ScanCancellationToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled: Bool = false
+
+    public init() {}
+
+    public func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    public var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+}
+
 /// Fast, non-following macOS filesystem scanner powered by POSIX `getattrlistbulk`.
 /// Deduplicates hardlinks by (st_dev, ATTR_CMN_FILEID) and uses ATTR_FILE_ALLOCSIZE
 /// so sparse files reflect physical disk allocation rather than logical length.
@@ -63,7 +83,11 @@ public final class DiskScanner: Sendable {
 
     /// Scans a list of target roots (e.g. `~`, `~/Library`, `~/Library/Caches`, `~/Library/Application Support`)
     /// concurrently across top-level entries, accurately deduplicating hardlinks.
-    public func scanRoots(_ roots: [String], options: Options = Options()) -> ScanStats {
+    public func scanRoots(
+        _ roots: [String],
+        options: Options = Options(),
+        cancellationToken: ScanCancellationToken? = nil
+    ) -> ScanStats {
         let start = CFAbsoluteTimeGetCurrent()
         let state = MutableScanState()
 
@@ -103,11 +127,12 @@ public final class DiskScanner: Sendable {
         let collected = LockedNodes(capacity: immutableTasks.count)
 
         DispatchQueue.concurrentPerform(iterations: immutableTasks.count) { idx in
+            if cancellationToken?.isCancelled == true { return }
             let task = immutableTasks[idx]
             let entry = task.entry
             let fullPath = task.fullPath
             if entry.isDirectory {
-                let measured = measureDirectory(path: fullPath, state: state)
+                let measured = measureDirectory(path: fullPath, state: state, cancellationToken: cancellationToken)
                 state.addCounts(files: measured.fileCount, dirs: measured.dirCount)
                 if measured.allocatedBytes >= options.minTopLevelBytes || measured.fileCount == 0 {
                     let node = ScannedNode(
@@ -207,7 +232,11 @@ public final class DiskScanner: Sendable {
         var hardlinksDeduped: Bool = false
     }
 
-    private func measureDirectory(path: String, state: MutableScanState) -> DirectoryMeasure {
+    private func measureDirectory(
+        path: String,
+        state: MutableScanState,
+        cancellationToken: ScanCancellationToken? = nil
+    ) -> DirectoryMeasure {
         var measure = DirectoryMeasure()
         var rootStat = stat()
         guard lstat(path, &rootStat) == 0 else { return measure }
@@ -231,6 +260,7 @@ public final class DiskScanner: Sendable {
             UInt32(ATTR_FILE_ALLOCSIZE)
 
         while let (currentDir, depth) = stack.popLast() {
+            if cancellationToken?.isCancelled == true { break }
             let fd = open(currentDir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             if fd < 0 { continue }
             defer { close(fd) }

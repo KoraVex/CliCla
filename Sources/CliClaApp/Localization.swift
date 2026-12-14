@@ -34,8 +34,11 @@ public enum L10n {
         case .review: return t("Группа B — Проверить", "Group B — Review", lang: lang)
         case .personal: return t("Группа C — Личное", "Group C — Personal", lang: lang)
         case .grayZone: return t("Серая зона", "Gray Zone", lang: lang)
+        case .spaceLens: return "Space Lens"
         case .largeFiles: return t("Крупные файлы", "Large & Old Files", lang: lang)
+        case .duplicates: return t("Дубликаты", "Duplicates", lang: lang)
         case .projectArtifacts: return t("Сборки проектов", "Project Builds", lang: lang)
+        case .aiModels: return t("AI-модели", "AI Models", lang: lang)
         case .uninstaller: return t("Деинсталлятор", "Uninstaller", lang: lang)
         case .launchAgents: return t("Автозагрузка", "Launch Agents", lang: lang)
         case .monitor: return t("Монитор роста", "Growth Monitor", lang: lang)

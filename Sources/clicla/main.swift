@@ -21,8 +21,12 @@ struct CliClaCLI {
             runAppsCommand()
         case "large":
             runLargeCommand(args: args)
+        case "duplicates":
+            runDuplicatesCommand()
         case "projects":
             runProjectsCommand(orchestrator: orchestrator)
+        case "models":
+            runModelsCommand(orchestrator: orchestrator)
         case "agents":
             runAgentsCommand()
         case "doctor":
@@ -145,6 +149,38 @@ struct CliClaCLI {
         }
     }
 
+    static func runDuplicatesCommand() {
+        print("CliCla — Поиск точных дубликатов (SHA-256, 100% локально)\n")
+        let scanner = DuplicatesScanner()
+        let groups = scanner.scan()
+        if groups.isEmpty {
+            print("Точных дубликатов (≥ 1 МБ) не найдено.")
+            return
+        }
+        let totalSave = groups.reduce(Int64(0)) { $0 + $1.reclaimableBytes }
+        print("Найдено групп: \(groups.count) | Потенциальная экономия: \(ByteFormat.string(totalSave))\n")
+        for g in groups.prefix(20) {
+            print("  [\(ByteFormat.string(g.fileSizeBytes)) × \(g.files.count)] (экономия \(ByteFormat.string(g.reclaimableBytes)))")
+            for f in g.files {
+                let tag = f.isSuggestedKeep ? "[KEEP]" : "[COPY]"
+                print("    \(tag) \(f.path)")
+            }
+        }
+    }
+
+    static func runModelsCommand(orchestrator: CliClaOrchestrator) {
+        print("CliCla — Локальные AI-модели (Ollama / LM Studio / HuggingFace)\n")
+        let scanner = LocalAIModelsScanner()
+        let models = scanner.scan(scanner: orchestrator.scanner)
+        if models.isEmpty {
+            print("Локальных AI-моделей не найдено.")
+            return
+        }
+        for m in models {
+            print("  • \(ByteFormat.string(m.allocatedBytes).padding(toLength: 10, withPad: " ", startingAt: 0)) [\(m.runtime.rawValue)] \(m.name) — \(m.path)")
+        }
+    }
+
     static func runProjectsCommand(orchestrator: CliClaOrchestrator) {
         print("CliCla — Сборочные артефакты проектов (node_modules, target, .venv, .build, Pods, .next)\n")
         let openFiles = orchestrator.enricher.snapshotOpenFiles()
@@ -223,7 +259,9 @@ struct CliClaCLI {
         Команды:
           clicla scan                          Полный аудит диска (read-only) + 3 метрики APFS
           clicla large [minMB]                 Крупные и старые файлы в личных папках (локально)
+          clicla duplicates                    Поиск точных побайтовых дубликатов (SHA-256)
           clicla projects                      Сборочные папки проектов (node_modules, target, .venv, .build)
+          clicla models                        Локальные AI-модели (Ollama, LM Studio, HuggingFace)
           clicla apps                          Список приложений и всех их хвостов в ~/Library
           clicla agents                        Список LaunchAgents (подсвечивает битые)
           clicla diff                          Какие папки выросли с прошлого сканирования

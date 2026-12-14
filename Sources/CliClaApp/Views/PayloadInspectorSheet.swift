@@ -3,26 +3,37 @@ import CliClaCore
 
 struct PayloadInspectorSheet: View {
     let payload: SanitizedPayload?
+    var language: AppLanguage = .ru
     @Environment(\.dismiss) private var dismiss
+
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: language)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Payload Inspector — точный буфер отправки в AI")
+                    Text(t("Payload Inspector — точный буфер отправки в AI", "Payload Inspector — Exact AI Request Buffer"))
                         .font(.title3.bold())
                     if let payload {
-                        Text("Элементов: \(payload.items.count) • Заблокировано приватных путей: \(payload.blockedPathsCount) • Отредактировано PII-сегментов: \(payload.redactedSegmentsCount)")
+                        Text(t(
+                            "Элементов: \(payload.items.count) • Заблокировано приватных путей: \(payload.blockedPathsCount) • Отредактировано PII-сегментов: \(payload.redactedSegmentsCount)",
+                            "Items: \(payload.items.count) • Blocked private paths: \(payload.blockedPathsCount) • Redacted PII segments: \(payload.redactedSegmentsCount)"
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                Button("Закрыть") { dismiss() }
+                Button(t("Закрыть", "Close")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
 
-            Text("Ровно этот JSON (байт-в-байт) передаётся в выбранный AI-провайдер. Папки Documents/Desktop/Downloads/Pictures/Movies/.ssh/.aws заблокированы жёстко.")
+            Text(t(
+                "Ровно этот JSON (байт-в-байт) передаётся в выбранный AI-провайдер. Папки Documents/Desktop/Downloads/Pictures/Movies/.ssh/.aws заблокированы жёстко.",
+                "This exact UTF-8 JSON buffer (byte-for-byte) is sent to the configured AI provider. Documents/Desktop/Downloads/Pictures/Movies/.ssh/.aws are hard-blocked."
+            ))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -43,13 +54,20 @@ struct PayloadInspectorSheet: View {
 struct AuditLogView: View {
     @Bindable var vm: CleanerViewModel
 
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: vm.language)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if vm.auditHistory.isEmpty {
                 ContentUnavailableView(
-                    "Журнал пуст",
+                    t("Журнал пуст", "Audit Log Is Empty"),
                     systemImage: "clock.arrow.circlepath",
-                    description: Text("Здесь записываются все Dry-Run и реальные операции очистки.")
+                    description: Text(t(
+                        "Здесь записываются все Dry-Run и реальные операции очистки.",
+                        "All Dry-Run and real cleanup operations are recorded here."
+                    ))
                 )
             } else {
                 List(vm.auditHistory) { entry in
@@ -87,7 +105,7 @@ struct AuditLogView: View {
                 .listStyle(.inset)
             }
         }
-        .navigationTitle("Журнал операций")
+        .navigationTitle(t("Журнал операций", "Audit Log"))
         .task { await vm.loadHistory() }
     }
 }
@@ -95,10 +113,14 @@ struct AuditLogView: View {
 struct SettingsView: View {
     @Bindable var vm: CleanerViewModel
 
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: vm.language)
+    }
+
     var body: some View {
         Form {
-            Section(L10n.t("Язык интерфейса", "Interface Language", lang: vm.language)) {
-                Picker(L10n.t("Язык", "Language", lang: vm.language), selection: $vm.language) {
+            Section(t("Язык интерфейса", "Interface Language")) {
+                Picker(t("Язык", "Language"), selection: $vm.language) {
                     ForEach(AppLanguage.allCases) { lang in
                         Text(lang.displayName).tag(lang)
                     }
@@ -106,10 +128,10 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             }
 
-            Section("AI-анализатор «серой зоны»") {
-                Toggle("Включить AI-классификацию нераспознанных папок", isOn: $vm.aiConfig.isEnabled)
+            Section(t("AI-анализатор «серой зоны»", "Gray-Zone AI Triage")) {
+                Toggle(t("Включить AI-классификацию нераспознанных папок", "Enable AI classification for unclassified folders"), isOn: $vm.aiConfig.isEnabled)
 
-                Picker("Провайдер", selection: $vm.aiConfig.provider) {
+                Picker(t("Провайдер", "Provider"), selection: $vm.aiConfig.provider) {
                     ForEach(AIProviderKind.allCases) { p in
                         Text(p.displayName).tag(p)
                     }
@@ -120,24 +142,27 @@ struct SettingsView: View {
                 }
 
                 TextField("Endpoint URL", text: $vm.aiConfig.endpointURL)
-                TextField("Модель", text: $vm.aiConfig.model)
-                SecureField("API-ключ (не нужен для Ollama/LM Studio)", text: $vm.aiConfig.apiKey)
+                TextField(t("Модель", "Model"), text: $vm.aiConfig.model)
+                SecureField(t("API-ключ (не нужен для Ollama/LM Studio)", "API Key (not needed for Ollama/LM Studio)"), text: $vm.aiConfig.apiKey)
             }
 
-            Section("Система и правила") {
-                Toggle("Запускать CliCla при входе в систему", isOn: Binding(
+            Section(t("Система и правила", "System & Rules")) {
+                Toggle(t("Запускать CliCla при входе в систему", "Launch CliCla at login"), isOn: Binding(
                     get: { vm.launchAtLogin },
                     set: { vm.setLaunchAtLogin($0) }
                 ))
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Пользовательская база правил (rules.json)")
-                        Text("Экспортируйте встроенные правила (\(DefaultRules.builtInRules.count) шт.), чтобы добавлять свои пути без пересборки.")
+                        Text(t("Пользовательская база правил (rules.json)", "Custom rules database (rules.json)"))
+                        Text(t(
+                            "Экспортируйте встроенные правила (\(DefaultRules.builtInRules.count) шт.), чтобы добавлять свои пути без пересборки.",
+                            "Export built-in rules (\(DefaultRules.builtInRules.count) rules) to add your own paths without rebuilding."
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Экспортировать и открыть") {
+                    Button(t("Экспортировать и открыть", "Export & Reveal")) {
                         vm.exportDefaultRulesAndReveal()
                     }
                 }
@@ -148,13 +173,22 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Гарантии безопасности") {
-                Label("Потолок риска для AI: максимум Группа B (никогда не удаляется автоматически).", systemImage: "shield.lefthalf.filled")
-                Label("Личные папки (Documents, Desktop, Downloads, .ssh, .aws, Keychains) никогда не покидают устройство.", systemImage: "lock.fill")
-                Label("Повторные проверки уже опознанных путей берутся из локального SQLite-кэша (0 токенов).", systemImage: "cylinder.split.1x2.fill")
+            Section(t("Гарантии безопасности", "Safety Guarantees")) {
+                Label(t(
+                    "Потолок риска для AI: максимум Группа B (никогда не удаляется автоматически).",
+                    "LLM Risk Cap: AI verdicts are capped at Group B (never auto-selected)."
+                ), systemImage: "shield.lefthalf.filled")
+                Label(t(
+                    "Личные папки (Documents, Desktop, Downloads, .ssh, .aws, Keychains) никогда не покидают устройство.",
+                    "Personal folders (Documents, Desktop, Downloads, .ssh, .aws, Keychains) never leave your Mac."
+                ), systemImage: "lock.fill")
+                Label(t(
+                    "Повторные проверки уже опознанных путей берутся из локального SQLite-кэша (0 токенов).",
+                    "Previously classified paths are served from local SQLite cache (0 tokens)."
+                ), systemImage: "cylinder.split.1x2.fill")
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Настройки AI")
+        .navigationTitle(t("Настройки", "Settings"))
     }
 }

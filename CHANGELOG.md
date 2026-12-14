@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0] - 2026-12-15
+### Added
+- **Space Lens** (`SpaceLensScanner` + `SpaceLensView`): interactive drill-down folder map with breadcrumbs, relative share bars, Reveal in Finder, and Move to Trash.
+- **Exact Duplicates Finder** (`DuplicatesScanner` + `DuplicatesView` + `clicla duplicates`): 3-stage local SHA-256 duplicate detection (size → 4 KB head/tail → full SHA-256), auto-suggesting the oldest copy to keep.
+- **Local AI Models Manager** (`LocalAIModelsScanner` + `AIModelsView` + `clicla models`): per-model view for Ollama (`ollama rm`), LM Studio, and HuggingFace cache.
+- **Quick Look** & batch multi-select in `LargeFilesView`, batch multi-select in `ProjectArtifactsView`, cooperative scan cancellation (`ScanCancellationToken`), and graceful **Quit App** (`NSRunningApplication.terminate()`) in `UninstallerView`.
+- Completed 100% RU/EN localization across `PayloadInspectorSheet`, `AuditLogView`, `SettingsView`, and `CleanerViewModel`.
+
 ## [1.6.0] - 2026-12-15
 ### Added
 - **Large & Old Files** (`LargeFilesScanner` + `LargeFilesView` + `clicla large`): 100% local POSIX `getattrlistbulk` scanner with size, age, and file-kind filters, skipping `.app`/`.photoslibrary` packages and symlinks.

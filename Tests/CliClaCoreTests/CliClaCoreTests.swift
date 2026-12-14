@@ -389,4 +389,67 @@ final class CliClaCoreTests: XCTestCase {
         XCTAssertEqual(finding.action, .moveToTrash)
         XCTAssertFalse(finding.isSelected)
     }
+
+    func testDuplicatesScannerFindsExactCopiesAndSuggestsKeep() throws {
+        let root = tempDir.appendingPathComponent("dupes_root", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let payload = Data(repeating: 0x7A, count: 16 * 1024)
+        let copy1 = root.appendingPathComponent("original.bin")
+        let copy2 = root.appendingPathComponent("copy_of_original.bin")
+        let unique = root.appendingPathComponent("unique.bin")
+
+        try payload.write(to: copy1)
+        try payload.write(to: copy2)
+        try Data(repeating: 0x2B, count: 16 * 1024).write(to: unique)
+
+        let scanner = DuplicatesScanner()
+        let groups = scanner.scan(roots: [root.path], minBytes: 4 * 1024)
+
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups[0].files.count, 2)
+        XCTAssertEqual(groups[0].files.filter(\.isSuggestedKeep).count, 1)
+        XCTAssertEqual(groups[0].reclaimableBytes, Int64(payload.count))
+    }
+
+    func testLocalAIModelsScannerDetectsOllamaAndHuggingFaceModels() throws {
+        let fakeHome = tempDir.appendingPathComponent("ai_home", isDirectory: true)
+        let ollamaManifestDir = fakeHome.appendingPathComponent(".ollama/models/manifests/registry.ollama.ai/library/llama3.2", isDirectory: true)
+        let hfModelDir = fakeHome.appendingPathComponent(".cache/huggingface/hub/models--Qwen--Qwen2.5-7B", isDirectory: true)
+        try FileManager.default.createDirectory(at: ollamaManifestDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: hfModelDir, withIntermediateDirectories: true)
+
+        let manifestJSON = #"{"layers":[{"size":2000000000},{"size":150000000}]}"#
+        try Data(manifestJSON.utf8).write(to: ollamaManifestDir.appendingPathComponent("latest"))
+        try Data(repeating: 0x33, count: 12 * 1024 * 1024).write(to: hfModelDir.appendingPathComponent("weights.bin"))
+
+        let scanner = LocalAIModelsScanner()
+        let models = scanner.scan(homeDirectory: fakeHome.path)
+
+        XCTAssertEqual(models.count, 2)
+        let ollama = try XCTUnwrap(models.first(where: { $0.runtime == .ollama }))
+        XCTAssertEqual(ollama.name, "llama3.2:latest")
+        XCTAssertEqual(ollama.allocatedBytes, 2_150_000_000)
+
+        let hf = try XCTUnwrap(models.first(where: { $0.runtime == .huggingFace }))
+        XCTAssertEqual(hf.name, "Qwen/Qwen2.5-7B")
+    }
+
+    func testSpaceLensScannerMeasuresChildrenAndShares() throws {
+        let root = tempDir.appendingPathComponent("lens_root", isDirectory: true)
+        let bigDir = root.appendingPathComponent("big_folder", isDirectory: true)
+        let smallDir = root.appendingPathComponent("small_folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: bigDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: smallDir, withIntermediateDirectories: true)
+
+        try Data(repeating: 0x01, count: 400 * 1024).write(to: bigDir.appendingPathComponent("a.bin"))
+        try Data(repeating: 0x02, count: 100 * 1024).write(to: smallDir.appendingPathComponent("b.bin"))
+
+        let lens = SpaceLensScanner()
+        let entries = lens.inspectDirectory(path: root.path, minBytes: 50 * 1024)
+
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(entries[0].name, "big_folder")
+        XCTAssertGreaterThan(entries[0].shareOfParent, 0.7)
+    }
 }

@@ -80,7 +80,7 @@ struct MainContentView: View {
             }
         }
         .sheet(isPresented: $vm.showPayloadInspector) {
-            PayloadInspectorSheet(payload: vm.currentPayload)
+            PayloadInspectorSheet(payload: vm.currentPayload, language: vm.language)
         }
         .sheet(isPresented: $vm.showUpdateSheet) {
             UpdateSheetView(vm: vm)
@@ -139,10 +139,16 @@ struct MainContentView: View {
             FindingsListView(vm: vm, risk: .personal)
         case .grayZone:
             GrayZoneView(vm: vm)
+        case .spaceLens:
+            SpaceLensView(vm: vm)
         case .largeFiles:
             LargeFilesView(vm: vm)
+        case .duplicates:
+            DuplicatesView(vm: vm)
         case .projectArtifacts:
             ProjectArtifactsView(vm: vm)
+        case .aiModels:
+            AIModelsView(vm: vm)
         case .uninstaller:
             UninstallerView(vm: vm)
         case .launchAgents:
@@ -209,8 +215,11 @@ struct MainContentView: View {
         case .review: return vm.findings(for: .review).count
         case .personal: return vm.findings(for: .personal).count
         case .grayZone: return vm.report?.grayZoneNodes.count
+        case .spaceLens: return nil
         case .largeFiles: return vm.largeFiles.isEmpty ? nil : vm.largeFiles.count
+        case .duplicates: return vm.duplicateGroups.isEmpty ? nil : vm.duplicateGroups.count
         case .projectArtifacts: return vm.projectArtifacts.isEmpty ? nil : vm.projectArtifacts.count
+        case .aiModels: return vm.localAIModels.isEmpty ? nil : vm.localAIModels.count
         case .uninstaller: return vm.installedApps.isEmpty ? nil : vm.installedApps.count
         case .launchAgents:
             let broken = vm.launchAgents.filter { !$0.programExists }.count

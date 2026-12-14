@@ -174,12 +174,20 @@ struct UninstallerView: View {
             .foregroundStyle(.secondary)
 
             if app.isRunning {
-                Label(
-                    t("Приложение сейчас запущено — закройте его перед удалением.", "App is currently running — quit it before uninstalling."),
-                    systemImage: "exclamationmark.triangle.fill"
-                )
+                HStack {
+                    Label(
+                        t("Приложение сейчас запущено — закройте его перед удалением.", "App is currently running — quit it before uninstalling."),
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
                     .font(.caption)
                     .foregroundStyle(.orange)
+                    Spacer()
+                    Button(t("Закрыть приложение", "Quit App")) {
+                        vm.requestGracefulQuit(bundleId: app.bundleId)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
             }
 
             Divider()
