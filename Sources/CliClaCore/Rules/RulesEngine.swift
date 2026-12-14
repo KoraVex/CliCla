@@ -31,13 +31,29 @@ public final class RulesEngine: Sendable {
         let home = NSHomeDirectory()
         var findings: [Finding] = []
         var matchedPaths = Set<String>()
+        let scannedByPath = Dictionary(scannedNodes.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
 
-        // 1. Evaluate explicit deterministic rules first
-        for rule in rules {
+        // 1. Evaluate explicit deterministic rules (reuse scannedByPath cache, parallelize misses)
+        final class LockedRuleHits: @unchecked Sendable {
+            private let lock = NSLock()
+            var items: [(CleanupRule, ScannedNode)] = []
+            func append(_ pair: (CleanupRule, ScannedNode)) {
+                lock.lock()
+                items.append(pair)
+                lock.unlock()
+            }
+        }
+        let collectedHits = LockedRuleHits()
+        let immutableRules = rules
+        DispatchQueue.concurrentPerform(iterations: immutableRules.count) { idx in
+            let rule = immutableRules[idx]
             let fullPath = (home as NSString).appendingPathComponent(rule.relativePath)
-            guard let node = scanner.measurePath(fullPath),
-                  node.allocatedBytes >= rule.minBytes else { continue }
+            let node = scannedByPath[fullPath] ?? scanner.measurePath(fullPath)
+            guard let node, node.allocatedBytes >= rule.minBytes else { return }
+            collectedHits.append((rule, node))
+        }
 
+        for (rule, node) in collectedHits.items {
             matchedPaths.insert(node.path)
             let ctx = enricher.enrich(node: node, openFiles: openFiles)
             let action: ActionKind = rule.preferDirectUnlink ? .directUnlink : .moveToTrash

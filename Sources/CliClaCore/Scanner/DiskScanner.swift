@@ -34,22 +34,46 @@ public final class DiskScanner: Sendable {
         let fileID: UInt64
     }
 
-    private final class MutableScanState {
-        var seenHardlinks = Set<FileIdentity>()
+    private final class MutableScanState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var seenHardlinks = Set<FileIdentity>()
         var deduplicatedCount: Int = 0
         var totalFiles: Int = 0
         var totalDirectories: Int = 0
+
+        func tryInsertHardlink(_ identity: FileIdentity) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            let inserted = seenHardlinks.insert(identity).inserted
+            if !inserted {
+                deduplicatedCount += 1
+            }
+            return inserted
+        }
+
+        func addCounts(files: Int, dirs: Int) {
+            lock.lock()
+            totalFiles += files
+            totalDirectories += dirs
+            lock.unlock()
+        }
     }
 
     public init() {}
 
     /// Scans a list of target roots (e.g. `~`, `~/Library`, `~/Library/Caches`, `~/Library/Application Support`)
-    /// and returns aggregated directory/file sizes accurately deduplicating hardlinks.
+    /// concurrently across top-level entries, accurately deduplicating hardlinks.
     public func scanRoots(_ roots: [String], options: Options = Options()) -> ScanStats {
         let start = CFAbsoluteTimeGetCurrent()
         let state = MutableScanState()
-        var results: [ScannedNode] = []
 
+        struct ScanTask: Sendable {
+            let fullPath: String
+            let entry: ImmediateEntry
+        }
+
+        var tasks: [ScanTask] = []
+        var seenTaskPaths = Set<String>()
         for root in roots {
             let expanded = (root as NSString).expandingTildeInPath
             guard FileManager.default.fileExists(atPath: expanded) else { continue }
@@ -59,41 +83,64 @@ public final class DiskScanner: Sendable {
                 if options.excludedPrefixes.contains(where: { fullPath.hasPrefix($0) }) {
                     continue
                 }
-                if entry.isDirectory {
-                    let measured = measureDirectory(path: fullPath, state: state)
-                    if measured.allocatedBytes >= options.minTopLevelBytes || measured.fileCount == 0 {
-                        results.append(
-                            ScannedNode(
-                                path: fullPath,
-                                name: entry.name,
-                                allocatedBytes: measured.allocatedBytes,
-                                fileCount: measured.fileCount,
-                                directoryCount: measured.dirCount,
-                                isDirectory: true,
-                                lastModified: entry.modTime,
-                                topChildrenNames: measured.topChildren,
-                                hasHardlinksDeduplicated: measured.hardlinksDeduped
-                            )
-                        )
-                    }
-                } else if entry.allocatedBytes >= options.minTopLevelBytes {
-                    results.append(
-                        ScannedNode(
-                            path: fullPath,
-                            name: entry.name,
-                            allocatedBytes: entry.allocatedBytes,
-                            fileCount: 1,
-                            directoryCount: 0,
-                            isDirectory: false,
-                            lastModified: entry.modTime,
-                            topChildrenNames: [],
-                            hasHardlinksDeduplicated: false
-                        )
-                    )
+                if seenTaskPaths.insert(fullPath).inserted {
+                    tasks.append(ScanTask(fullPath: fullPath, entry: entry))
                 }
             }
         }
 
+        let immutableTasks = tasks
+        final class LockedNodes: @unchecked Sendable {
+            private let lock = NSLock()
+            var items: [ScannedNode] = []
+            init(capacity: Int) { items.reserveCapacity(capacity) }
+            func append(_ node: ScannedNode) {
+                lock.lock()
+                items.append(node)
+                lock.unlock()
+            }
+        }
+        let collected = LockedNodes(capacity: immutableTasks.count)
+
+        DispatchQueue.concurrentPerform(iterations: immutableTasks.count) { idx in
+            let task = immutableTasks[idx]
+            let entry = task.entry
+            let fullPath = task.fullPath
+            if entry.isDirectory {
+                let measured = measureDirectory(path: fullPath, state: state)
+                state.addCounts(files: measured.fileCount, dirs: measured.dirCount)
+                if measured.allocatedBytes >= options.minTopLevelBytes || measured.fileCount == 0 {
+                    let node = ScannedNode(
+                        path: fullPath,
+                        name: entry.name,
+                        allocatedBytes: measured.allocatedBytes,
+                        fileCount: measured.fileCount,
+                        directoryCount: measured.dirCount,
+                        isDirectory: true,
+                        lastModified: entry.modTime,
+                        topChildrenNames: measured.topChildren,
+                        hasHardlinksDeduplicated: measured.hardlinksDeduped
+                    )
+                    collected.append(node)
+                }
+            } else if entry.allocatedBytes >= options.minTopLevelBytes {
+                state.addCounts(files: 1, dirs: 0)
+                let node = ScannedNode(
+                    path: fullPath,
+                    name: entry.name,
+                    allocatedBytes: entry.allocatedBytes,
+                    fileCount: 1,
+                    directoryCount: 0,
+                    isDirectory: false,
+                    lastModified: entry.modTime,
+                    topChildrenNames: [],
+                    hasHardlinksDeduplicated: false
+                )
+                collected.append(node)
+            }
+        }
+
+        var results = collected.items
         results.sort { $0.allocatedBytes > $1.allocatedBytes }
         let elapsed = CFAbsoluteTimeGetCurrent() - start
         return ScanStats(
@@ -142,7 +189,7 @@ public final class DiskScanner: Sendable {
         )
     }
 
-    private struct ImmediateEntry {
+    private struct ImmediateEntry: Sendable {
         let name: String
         let isDirectory: Bool
         let isSymlink: Bool
@@ -242,20 +289,17 @@ public final class DiskScanner: Sendable {
 
                     if objType == UInt32(VDIR.rawValue) {
                         measure.dirCount += 1
-                        state.totalDirectories += 1
                         if !name.isEmpty {
                             let childPath = (currentDir as NSString).appendingPathComponent(name)
                             stack.append((childPath, depth + 1))
                         }
                     } else if objType == UInt32(VREG.rawValue) {
                         measure.fileCount += 1
-                        state.totalFiles += 1
                         if linkCount > 1 && fileID != 0 {
                             let identity = FileIdentity(dev: rootDev, fileID: fileID)
-                            if state.seenHardlinks.insert(identity).inserted {
+                            if state.tryInsertHardlink(identity) {
                                 measure.allocatedBytes += allocSize
                             } else {
-                                state.deduplicatedCount += 1
                                 measure.hardlinksDeduped = true
                             }
                         } else {

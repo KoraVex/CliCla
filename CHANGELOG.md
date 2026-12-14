@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.0] - 2026-12-15
+### Added
+- **Large & Old Files** (`LargeFilesScanner` + `LargeFilesView` + `clicla large`): 100% local POSIX `getattrlistbulk` scanner with size, age, and file-kind filters, skipping `.app`/`.photoslibrary` packages and symlinks.
+- **Project Build Artifacts** (`ProjectArtifactsScanner` + `ProjectArtifactsView` + `clicla projects`): detects `node_modules`, Rust `target`, Python `.venv`/`venv`, Swift `.build`, `Pods`, `.next`, and `.turbo` with project inactivity days and open-process detection.
+- Expanded `DefaultRules` to 45+ built-in rules (Chrome, Arc, Brave, Firefox, Edge, Spotify, VS Code, Xcode Previews, DiagnosticReports, User Logs, Maven, Flutter/Pub, Composer, NuGet, LM Studio models, iOS Backups).
+- 1-click **Clean Safe (Group A)** CTA on Dashboard & Menu Bar, `⌘R` Scan shortcut, and 100% RU/EN localization across all views.
+
+### Performance
+- Parallelized `DiskScanner.scanRoots` across top-level entries with lock-protected hardlink deduplication.
+- Parallelized independent stages in `CliClaOrchestrator.runScan` (`async let` for APFS metrics, disk scan, open FDs, and installed apps graph).
+- Reused `scannedNodes` cache in `RulesEngine.evaluate` to avoid redundant directory re-walks.
+
 ## [1.5.0] - 2026-12-15
 ### Added
 - One-click GitHub Release download, SHA-256 + Ed25519 verification, `ditto` extraction, and detached `nohup` atomic self-update in `GitHubReleaseUpdater` and `UpdateSheetView`.

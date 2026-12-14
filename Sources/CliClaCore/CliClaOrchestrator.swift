@@ -54,17 +54,22 @@ public final class CliClaOrchestrator: Sendable {
     ) async -> ScanReport {
         let start = CFAbsoluteTimeGetCurrent()
 
-        onProgress?("Собираю честные метрики APFS и снимки...")
-        let metrics = metricsCollector.collectVolumeMetrics()
-        let fdaGranted = metricsCollector.hasFullDiskAccess()
+        onProgress?("Параллельно собираю метрики APFS, сканирую диск и процессы...")
+        async let metricsTask = Task.detached(priority: .userInitiated) { [metricsCollector] in
+            (metricsCollector.collectVolumeMetrics(), metricsCollector.hasFullDiskAccess())
+        }.value
+        async let scanTask = Task.detached(priority: .userInitiated) { [scanner] in
+            scanner.scanRoots(roots)
+        }.value
+        async let openFilesTask = Task.detached(priority: .userInitiated) { [enricher] in
+            enricher.snapshotOpenFiles()
+        }.value
+        async let appsGraphTask = Task.detached(priority: .userInitiated) {
+            InstalledAppsGraph.buildFromSystem()
+        }.value
 
-        onProgress?("Сканирую файловую систему (getattrlistbulk)...")
-        let scanStats = scanner.scanRoots(roots)
+        let ((metrics, fdaGranted), scanStats, openFiles, appsGraph) = await (metricsTask, scanTask, openFilesTask, appsGraphTask)
         await cacheStore.saveSnapshots(scanStats.nodes)
-
-        onProgress?("Строю граф установленных приложений и открытых файлов...")
-        let openFiles = enricher.snapshotOpenFiles()
-        let appsGraph = InstalledAppsGraph.buildFromSystem()
 
         onProgress?("Применяю детерминированные правила (0 токенов)...")
         let eval = rulesEngine.evaluate(

@@ -7,6 +7,10 @@ struct FindingsListView: View {
     let risk: RiskLevel
     @State private var searchText: String = ""
 
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: vm.language)
+    }
+
     var body: some View {
         let allItems = vm.findings(for: risk)
         let items = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -19,14 +23,17 @@ struct FindingsListView: View {
         VStack(spacing: 0) {
             if items.isEmpty {
                 ContentUnavailableView(
-                    "Ничего не найдено",
+                    t("Ничего не найдено", "Nothing Found"),
                     systemImage: "checkmark.circle",
-                    description: Text("В категории «\(risk.title)» нет объектов.")
+                    description: Text(t(
+                        "В категории «\(L10n.riskTitle(risk, lang: vm.language))» нет объектов.",
+                        "No items in \"\(L10n.riskTitle(risk, lang: vm.language))\"."
+                    ))
                 )
             } else {
                 List {
                     ForEach(items) { item in
-                        FindingRow(item: item) {
+                        FindingRow(item: item, language: vm.language) {
                             vm.toggleSelection(id: item.id)
                         }
                     }
@@ -34,16 +41,16 @@ struct FindingsListView: View {
                 .listStyle(.inset)
             }
         }
-        .searchable(text: $searchText, prompt: "Фильтр по пути или названию...")
-        .navigationTitle(risk.title)
+        .searchable(text: $searchText, prompt: t("Фильтр по пути или названию...", "Filter by path or name..."))
+        .navigationTitle(L10n.riskTitle(risk, lang: vm.language))
         .toolbar {
             if risk == .safe {
                 ToolbarItem {
-                    Button("Выбрать все A") { vm.selectAllSafe() }
+                    Button(t("Выбрать все A", "Select All Safe")) { vm.selectAllSafe() }
                 }
             }
             ToolbarItem {
-                Button("Снять выбор") { vm.clearSelections() }
+                Button(t("Снять выбор", "Clear Selection")) { vm.clearSelections() }
             }
         }
     }
@@ -51,7 +58,12 @@ struct FindingsListView: View {
 
 private struct FindingRow: View {
     let item: Finding
+    let language: AppLanguage
     let onToggle: () -> Void
+
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: language)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -69,7 +81,7 @@ private struct FindingRow: View {
                     Text(item.displayName)
                         .font(.headline)
                     if item.source == .aiEstimate {
-                        Text("AI-оценка")
+                        Text(t("AI-оценка", "AI Estimate"))
                             .font(.caption2.bold())
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -77,7 +89,7 @@ private struct FindingRow: View {
                             .foregroundStyle(.indigo)
                     }
                     if item.isBlockedBySafety {
-                        Text("Заблокировано")
+                        Text(t("Заблокировано", "Blocked"))
                             .font(.caption2.bold())
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -93,7 +105,7 @@ private struct FindingRow: View {
 
                 Text(item.explanation)
                     .font(.subheadline)
-                Text("Последствия: \(item.consequence)")
+                Text("\(t("Последствия", "Consequence")): \(item.consequence)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -129,13 +141,20 @@ private struct FindingRow: View {
 struct GrayZoneView: View {
     @Bindable var vm: CleanerViewModel
 
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: vm.language)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Нераспознанные крупные папки (≥ 50 МБ)")
+                    Text(t("Нераспознанные крупные папки (≥ 50 МБ)", "Unclassified Large Folders (≥ 50 MB)"))
                         .font(.headline)
-                    Text("AI-вердикты всегда ограничены Группой B (никогда не отмечаются автоматически).")
+                    Text(t(
+                        "AI-вердикты всегда ограничены Группой B (никогда не отмечаются автоматически).",
+                        "AI verdicts are always capped at Group B (never auto-selected)."
+                    ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -150,7 +169,10 @@ struct GrayZoneView: View {
                 Button {
                     Task { await vm.runAIOnGrayZone() }
                 } label: {
-                    Label(vm.isAnalyzingAI ? "Анализирую..." : "Запустить AI-триаж", systemImage: "sparkles")
+                    Label(
+                        vm.isAnalyzingAI ? t("Анализирую...", "Analyzing...") : t("Запустить AI-триаж", "Run AI Triage"),
+                        systemImage: "sparkles"
+                    )
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(vm.isAnalyzingAI || vm.report == nil || !vm.aiConfig.isEnabled)
@@ -158,7 +180,10 @@ struct GrayZoneView: View {
             .padding([.horizontal, .top], 16)
 
             if !vm.aiConfig.isEnabled {
-                Text("AI-анализ выключен. Включите его в разделе «Настройки AI» (BYOK или локальный Ollama/LM Studio).")
+                Text(t(
+                    "AI-анализ выключен. Включите его в разделе «Настройки» (BYOK или локальный Ollama/LM Studio).",
+                    "AI triage is disabled. Enable it in Settings (BYOK or local Ollama/LM Studio)."
+                ))
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .padding(.horizontal, 16)
@@ -196,12 +221,15 @@ struct GrayZoneView: View {
                 .listStyle(.inset)
             } else {
                 ContentUnavailableView(
-                    "Серая зона пуста",
+                    t("Серая зона пуста", "Gray Zone Is Empty"),
                     systemImage: "sparkles",
-                    description: Text("Запустите сканирование диска, чтобы увидеть нераспознанные крупные папки.")
+                    description: Text(t(
+                        "Запустите сканирование диска, чтобы увидеть нераспознанные крупные папки.",
+                        "Run a disk scan to see unclassified large folders."
+                    ))
                 )
             }
         }
-        .navigationTitle("Серая зона")
+        .navigationTitle(t("Серая зона", "Gray Zone"))
     }
 }

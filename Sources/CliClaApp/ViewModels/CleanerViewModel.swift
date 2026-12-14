@@ -10,6 +10,8 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
     case review = "Группа B — Проверить"
     case personal = "Группа C — Личное"
     case grayZone = "Серая зона"
+    case largeFiles = "Крупные файлы"
+    case projectArtifacts = "Сборки проектов"
     case uninstaller = "Деинсталлятор"
     case launchAgents = "Автозагрузка"
     case monitor = "Монитор роста"
@@ -25,6 +27,8 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
         case .review: return "exclamationmark.triangle.fill"
         case .personal: return "lock.shield.fill"
         case .grayZone: return "sparkles"
+        case .largeFiles: return "doc.badge.clock"
+        case .projectArtifacts: return "hammer.fill"
         case .uninstaller: return "app.badge.checkmark"
         case .launchAgents: return "bolt.badge.checkmark"
         case .monitor: return "waveform.path.ecg"
@@ -62,9 +66,14 @@ public final class CleanerViewModel {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey) }
     }
 
-    // v1.1 + v1.2 + v1.4: Uninstaller, LaunchAgents, Monitor & Dual Updater state
+    // v1.1 + v1.2 + v1.4 + v1.6: Uninstaller, LaunchAgents, Monitor, Dual Updater, Large Files & Project Artifacts
     public var installedApps: [InstalledAppRecord] = []
     public var isScanningApps: Bool = false
+    public var largeFiles: [LargeFileRecord] = []
+    public var isScanningLargeFiles: Bool = false
+    public var largeFileMinMB: Int = 50
+    public var projectArtifacts: [ProjectArtifactRecord] = []
+    public var isScanningProjects: Bool = false
     public var launchAgents: [LaunchAgentItem] = []
     public var launchAtLogin: Bool = false
     public var rulesExportMessage: String?
@@ -94,6 +103,8 @@ public final class CleanerViewModel {
 
     private let orchestrator = CliClaOrchestrator()
     private let uninstaller = AppUninstaller()
+    private let largeFilesScanner = LargeFilesScanner()
+    private let projectArtifactsScanner = ProjectArtifactsScanner()
     private let launchAgentsManager = LaunchAgentsManager()
     private let localRepoUpdater = LocalRepoUpdater()
     private let githubUpdater = GitHubReleaseUpdater()
@@ -456,6 +467,68 @@ public final class CleanerViewModel {
             try? await Task.sleep(for: .seconds(2.5))
             copiedScriptToast = false
         }
+    }
+
+    public func triggerQuickSafeClean() {
+        selectAllSafe()
+        guard !selectedFindings.isEmpty else { return }
+        if isDryRun {
+            Task { await executeSelectedCleanup() }
+        } else {
+            showConfirmRealClean = true
+        }
+    }
+
+    public func scanLargeFiles() async {
+        guard !isScanningLargeFiles else { return }
+        isScanningLargeFiles = true
+        let minBytes = Int64(max(10, largeFileMinMB)) * 1024 * 1024
+        let scanner = self.largeFilesScanner
+        let found = await Task.detached(priority: .userInitiated) {
+            scanner.scan(minBytes: minBytes)
+        }.value
+        self.largeFiles = found
+        self.isScanningLargeFiles = false
+    }
+
+    public func trashLargeFile(_ record: LargeFileRecord) async {
+        guard !isCleaning else { return }
+        isCleaning = true
+        let finding = largeFilesScanner.buildRemovalFinding(for: record)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        self.lastCleanupResults = results
+        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        if !isDryRun && results.first?.succeeded == true {
+            largeFiles.removeAll { $0.id == record.id }
+        }
+        isCleaning = false
+    }
+
+    public func scanProjectArtifacts() async {
+        guard !isScanningProjects else { return }
+        isScanningProjects = true
+        let projScanner = self.projectArtifactsScanner
+        let diskScanner = orchestrator.scanner
+        let enricher = orchestrator.enricher
+        let found = await Task.detached(priority: .userInitiated) {
+            let openFiles = enricher.snapshotOpenFiles()
+            return projScanner.scan(scanner: diskScanner, openFiles: openFiles)
+        }.value
+        self.projectArtifacts = found
+        self.isScanningProjects = false
+    }
+
+    public func trashProjectArtifact(_ record: ProjectArtifactRecord) async {
+        guard !isCleaning else { return }
+        isCleaning = true
+        let finding = projectArtifactsScanner.buildRemovalFinding(for: record)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        self.lastCleanupResults = results
+        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        if !isDryRun && results.first?.succeeded == true {
+            projectArtifacts.removeAll { $0.id == record.id }
+        }
+        isCleaning = false
     }
 
     public func loadHistory() async {

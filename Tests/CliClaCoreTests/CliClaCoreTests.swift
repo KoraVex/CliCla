@@ -327,4 +327,66 @@ final class CliClaCoreTests: XCTestCase {
         XCTAssertTrue(updater.verifyEd25519(data: payload, signatureData: sig))
         XCTAssertFalse(updater.verifyEd25519(data: Data("tampered".utf8), signatureData: sig))
     }
+
+    func testLargeFilesScannerFindsBigFilesAndSkipsAppBundlesAndSymlinks() throws {
+        let root = tempDir.appendingPathComponent("large_root", isDirectory: true)
+        let appBundle = root.appendingPathComponent("Fake.app/Contents/MacOS", isDirectory: true)
+        let outside = tempDir.appendingPathComponent("outside_large", isDirectory: true)
+        try FileManager.default.createDirectory(at: appBundle, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+
+        let bigVideo = root.appendingPathComponent("demo.mp4")
+        let bigArchive = root.appendingPathComponent("backup.zip")
+        let smallDoc = root.appendingPathComponent("tiny.txt")
+        let bundledBin = appBundle.appendingPathComponent("FakeApp")
+        let outsideFile = outside.appendingPathComponent("secret.mkv")
+
+        let twoHundredKB = Data(repeating: 0x42, count: 200 * 1024)
+        try twoHundredKB.write(to: bigVideo)
+        try Data(repeating: 0x11, count: 150 * 1024).write(to: bigArchive)
+        try Data("small".utf8).write(to: smallDoc)
+        try twoHundredKB.write(to: bundledBin)
+        try twoHundredKB.write(to: outsideFile)
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("link_out"),
+            withDestinationURL: outside
+        )
+
+        let scanner = LargeFilesScanner()
+        let found = scanner.scan(roots: [root.path], minBytes: 100 * 1024)
+        let names = Set(found.map(\.name))
+
+        XCTAssertTrue(names.contains("demo.mp4"))
+        XCTAssertTrue(names.contains("backup.zip"))
+        XCTAssertFalse(names.contains("tiny.txt"))
+        XCTAssertFalse(names.contains("FakeApp"), "Files inside .app bundles must be skipped")
+        XCTAssertFalse(names.contains("secret.mkv"), "Symlinks must never be followed")
+        XCTAssertEqual(found.first(where: { $0.name == "demo.mp4" })?.category, .video)
+        XCTAssertEqual(found.first(where: { $0.name == "backup.zip" })?.category, .archive)
+    }
+
+    func testProjectArtifactsScannerDetectsNodeAndRustArtifactsWithMarkerValidation() throws {
+        let workspace = tempDir.appendingPathComponent("dev_projects", isDirectory: true)
+        let jsProject = workspace.appendingPathComponent("web-app", isDirectory: true)
+        let jsNodeModules = jsProject.appendingPathComponent("node_modules", isDirectory: true)
+        let fakeTargetDir = workspace.appendingPathComponent("not-rust/target", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: jsNodeModules, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fakeTargetDir, withIntermediateDirectories: true)
+        try Data("{\"name\":\"web-app\"}".utf8).write(to: jsProject.appendingPathComponent("package.json"))
+        try Data(repeating: 0x55, count: 128 * 1024).write(to: jsNodeModules.appendingPathComponent("bundle.js"))
+        try Data(repeating: 0x66, count: 128 * 1024).write(to: fakeTargetDir.appendingPathComponent("artifact.bin"))
+
+        let scanner = ProjectArtifactsScanner()
+        let found = scanner.scan(roots: [workspace.path], minBytes: 64 * 1024)
+
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found[0].projectName, "web-app")
+        XCTAssertEqual(found[0].artifactName, "node_modules")
+        XCTAssertEqual(found[0].ecosystem, "Node.js")
+
+        let finding = scanner.buildRemovalFinding(for: found[0])
+        XCTAssertEqual(finding.action, .moveToTrash)
+        XCTAssertFalse(finding.isSelected)
+    }
 }

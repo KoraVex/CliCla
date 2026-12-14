@@ -19,6 +19,10 @@ struct CliClaCLI {
             await runCleanCommand(orchestrator: orchestrator, args: args)
         case "apps":
             runAppsCommand()
+        case "large":
+            runLargeCommand(args: args)
+        case "projects":
+            runProjectsCommand(orchestrator: orchestrator)
         case "agents":
             runAgentsCommand()
         case "doctor":
@@ -37,7 +41,7 @@ struct CliClaCLI {
     }
 
     static func runScanCommand(orchestrator: CliClaOrchestrator, args: [String]) async {
-        print("CliCla v0.9 — Аудит диска macOS (read-only)\n")
+        print("CliCla v\(CliClaVersion.current) — Аудит диска macOS (read-only)\n")
         let report = await orchestrator.runScan { status in
             print("  • \(status)")
         }
@@ -127,6 +131,35 @@ struct CliClaCLI {
         }
     }
 
+    static func runLargeCommand(args: [String]) {
+        let minMB = args.dropFirst().compactMap { Int($0) }.first ?? 50
+        print("CliCla — Крупные и старые файлы (≥ \(minMB) МБ, 100% локально)\n")
+        let scanner = LargeFilesScanner()
+        let items = scanner.scan(minBytes: Int64(max(1, minMB)) * 1024 * 1024)
+        if items.isEmpty {
+            print("Файлов ≥ \(minMB) МБ не найдено.")
+            return
+        }
+        for rec in items.prefix(30) {
+            print("  • \(ByteFormat.string(rec.allocatedBytes).padding(toLength: 10, withPad: " ", startingAt: 0)) [\(rec.category.rawValue)] (\(rec.ageDays)d) \(rec.path)")
+        }
+    }
+
+    static func runProjectsCommand(orchestrator: CliClaOrchestrator) {
+        print("CliCla — Сборочные артефакты проектов (node_modules, target, .venv, .build, Pods, .next)\n")
+        let openFiles = orchestrator.enricher.snapshotOpenFiles()
+        let scanner = ProjectArtifactsScanner()
+        let items = scanner.scan(scanner: orchestrator.scanner, openFiles: openFiles)
+        if items.isEmpty {
+            print("Крупных папок сборки (≥ 20 МБ) не найдено.")
+            return
+        }
+        for rec in items.prefix(30) {
+            let activeTag = rec.isActive ? " [АКТИВЕН: \(rec.activeProcesses.prefix(2).joined(separator: ", "))]" : " (неактивен \(rec.inactiveDays)d)"
+            print("  • \(ByteFormat.string(rec.allocatedBytes).padding(toLength: 10, withPad: " ", startingAt: 0)) [\(rec.ecosystem)] \(rec.projectName)/\(rec.artifactName)\(activeTag) — \(rec.artifactPath)")
+        }
+    }
+
     static func runAppsCommand() {
         print("CliCla — Умный деинсталлятор (анализ .app + хвостов по CFBundleIdentifier)\n")
         let uninstaller = AppUninstaller()
@@ -189,6 +222,8 @@ struct CliClaCLI {
 
         Команды:
           clicla scan                          Полный аудит диска (read-only) + 3 метрики APFS
+          clicla large [minMB]                 Крупные и старые файлы в личных папках (локально)
+          clicla projects                      Сборочные папки проектов (node_modules, target, .venv, .build)
           clicla apps                          Список приложений и всех их хвостов в ~/Library
           clicla agents                        Список LaunchAgents (подсвечивает битые)
           clicla diff                          Какие папки выросли с прошлого сканирования

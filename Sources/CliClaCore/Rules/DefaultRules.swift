@@ -337,6 +337,163 @@ public enum DefaultRules {
             risk: .review,
             explanation: "Установленный компилятор и SDK для микроконтроллеров ESP32.",
             consequence: "Если вы прошиваете ESP32 — оставьте; иначе можно удалить и переустановить позже."
+        ),
+
+        // --- Browser, System Logs, App & Extended Dev/AI Caches (v1.6.0 Parity) ---
+        CleanupRule(
+            id: "cache.chrome",
+            relativePath: "Library/Caches/Google/Chrome",
+            displayName: "Кэш Google Chrome",
+            category: "Кэши браузеров",
+            risk: .safe,
+            explanation: "Временные веб-ресурсы, изображения и медиа-кэш браузера Chrome.",
+            consequence: "Вкладки, пароли и куки не пострадают; страницы перекэшируются при открытии.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.arc",
+            relativePath: "Library/Caches/company.thebrowser.Browser",
+            displayName: "Кэш браузера Arc",
+            category: "Кэши браузеров",
+            risk: .safe,
+            explanation: "HTTP и медиа-кэш браузера Arc.",
+            consequence: "Пространства, вкладки и сессии сохранятся.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.brave",
+            relativePath: "Library/Caches/BraveSoftware/Brave-Browser",
+            displayName: "Кэш Brave Browser",
+            category: "Кэши браузеров",
+            risk: .safe,
+            explanation: "Временные файлы и кэш веб-страниц Brave.",
+            consequence: "Закладки, куки и настройки останутся нетронутыми.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.firefox",
+            relativePath: "Library/Caches/Firefox",
+            displayName: "Кэш Mozilla Firefox",
+            category: "Кэши браузеров",
+            risk: .safe,
+            explanation: "Дисковый кэш веб-страниц Firefox.",
+            consequence: "Профиль, пароли и вкладки не затрагиваются.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.edge",
+            relativePath: "Library/Caches/Microsoft Edge",
+            displayName: "Кэш Microsoft Edge",
+            category: "Кэши браузеров",
+            risk: .safe,
+            explanation: "Дисковый веб-кэш браузера Microsoft Edge.",
+            consequence: "Сессии и пароли сохраняются.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.spotify",
+            relativePath: "Library/Caches/com.spotify.client",
+            displayName: "Медиа-кэш Spotify",
+            category: "Кэши приложений",
+            risk: .safe,
+            explanation: "Закэшированные треки и обложки Spotify.",
+            consequence: "Треки будут подгружаться потоково заново.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.vscode_cacheddata",
+            relativePath: "Library/Application Support/Code/CachedData",
+            displayName: "Кэш байткода VS Code",
+            category: "Инструменты разработки",
+            risk: .safe,
+            explanation: "Кэш V8-компиляции старых версий VS Code.",
+            consequence: "Пересоздастся при следующем запуске VS Code.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.xcode_previews",
+            relativePath: "Library/Developer/Xcode/UserData/Previews",
+            displayName: "Кэш SwiftUI Previews (Xcode)",
+            category: "Xcode / Разработка",
+            risk: .safe,
+            explanation: "Временные симуляторы и артефакты холста SwiftUI Previews.",
+            consequence: "Xcode пересоздаст превью при следующем открытии Canvas.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "logs.diagnostic_reports",
+            relativePath: "Library/Logs/DiagnosticReports",
+            displayName: "Отчёты о сбоях (DiagnosticReports)",
+            category: "Системные логи",
+            risk: .safe,
+            explanation: "Старые краш-логи и диагностические дампы macOS.",
+            consequence: "Работа приложений не пострадает.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "logs.user_library",
+            relativePath: "Library/Logs",
+            displayName: "Пользовательские логи (~/Library/Logs)",
+            category: "Системные логи",
+            risk: .review,
+            explanation: "Журналы работы установленных приложений и сервисов.",
+            consequence: "Старые логи уйдут в Корзину; активные сервисы создадут новые файлы."
+        ),
+        CleanupRule(
+            id: "cache.maven",
+            relativePath: ".m2/repository",
+            displayName: "Репозиторий кэша Maven (.m2)",
+            category: "Инструменты разработки",
+            risk: .review,
+            explanation: "Локальный кэш JAR-зависимостей Apache Maven.",
+            consequence: "Зависимости скачаются повторно при следующей сборке Maven."
+        ),
+        CleanupRule(
+            id: "cache.pub_flutter",
+            relativePath: ".pub-cache",
+            displayName: "Кэш пакетов Dart / Flutter (.pub-cache)",
+            category: "Инструменты разработки",
+            risk: .safe,
+            explanation: "Скачанные пакеты pub.dev для Dart и Flutter.",
+            consequence: "Перекачаются командой `flutter pub get`.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.composer",
+            relativePath: "Library/Caches/composer",
+            displayName: "Кэш пакетов PHP Composer",
+            category: "Инструменты разработки",
+            risk: .safe,
+            explanation: "Скачанные архивы пакетов Composer.",
+            consequence: "Перекачаются при `composer install`.",
+            preferDirectUnlink: true
+        ),
+        CleanupRule(
+            id: "cache.nuget",
+            relativePath: ".nuget/packages",
+            displayName: "Кэш пакетов .NET NuGet",
+            category: "Инструменты разработки",
+            risk: .review,
+            explanation: "Глобальный кэш пакетов NuGet для .NET / C#.",
+            consequence: "Восстановится при `dotnet restore`."
+        ),
+        CleanupRule(
+            id: "dev.lmstudio_models",
+            relativePath: ".lmstudio/models",
+            displayName: "Локальные модели LM Studio",
+            category: "VM и AI-рантаймы",
+            risk: .review,
+            explanation: "Скачанные GGUF/MLX веса локальных LLM для LM Studio.",
+            consequence: "Модели придётся скачать заново внутри LM Studio."
+        ),
+        CleanupRule(
+            id: "backup.ios_mobilesync",
+            relativePath: "Library/Application Support/MobileSync/Backup",
+            displayName: "Локальные резервные копии iPhone/iPad",
+            category: "Резервные копии",
+            risk: .review,
+            explanation: "Полные локальные бэкапы iOS-устройств через Finder/iTunes.",
+            consequence: "Удаляйте только если есть актуальный бэкап в iCloud или на внешнем диске."
         )
     ]
 }

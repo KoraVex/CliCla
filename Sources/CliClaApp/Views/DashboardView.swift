@@ -30,23 +30,43 @@ struct DashboardView: View {
         .navigationTitle(L10n.t("CliCla — Обзор диска", "CliCla — Disk Overview", lang: vm.language))
     }
 
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: vm.language)
+    }
+
     private var headerSection: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.t("Умный аудит macOS", "Smart macOS Disk Audit", lang: vm.language))
+                Text(t("Умный аудит macOS", "Smart macOS Disk Audit"))
                     .font(.title2.bold())
                 Text(vm.statusMessage)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            if let report = vm.report, report.safeReclaimableBytes > 0 {
+                Button {
+                    vm.triggerQuickSafeClean()
+                } label: {
+                    Label(
+                        vm.isDryRun
+                            ? t("Dry-Run: Группа A", "Dry-Run: Group A")
+                            : t("Очистить A (\(ByteFormat.string(report.safeReclaimableBytes, approximate: true)))", "Clean Safe (\(ByteFormat.string(report.safeReclaimableBytes, approximate: true)))"),
+                        systemImage: "sparkles"
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(vm.isDryRun ? .blue : .green)
+                .controlSize(.large)
+                .disabled(vm.isCleaning || vm.isScanning)
+            }
             Button {
                 Task { await vm.runScan() }
             } label: {
                 Label(
                     vm.isScanning
-                        ? L10n.t("Сканирование...", "Scanning...", lang: vm.language)
-                        : L10n.t("Сканировать диск", "Scan Disk", lang: vm.language),
+                        ? t("Сканирование...", "Scanning...")
+                        : t("Сканировать диск", "Scan Disk"),
                     systemImage: "magnifyingglass"
                 )
                     .frame(minWidth: 150)
@@ -63,14 +83,17 @@ struct DashboardView: View {
                 .font(.title2)
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Нет доступа к диску (Full Disk Access)")
+                Text(t("Нет доступа к диску (Full Disk Access)", "Full Disk Access Not Granted"))
                     .font(.headline)
-                Text("Без FDA macOS скрывает часть системных кэшей, Safari, Mail и Корзину.")
+                Text(t(
+                    "Без FDA macOS скрывает часть системных кэшей, Safari, Mail и Корзину.",
+                    "Without FDA, macOS hides some system caches, Safari, Mail, and Trash."
+                ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Открыть настройки") {
+            Button(t("Открыть настройки", "Open Settings")) {
                 vm.openFullDiskAccessSettings()
             }
             .buttonStyle(.bordered)
@@ -136,16 +159,16 @@ struct DashboardView: View {
         let otherUsed = max(Int64(0), report.metrics.physicallyUsedBytes - safeBytes - reviewBytes - grayBytes)
 
         let segments: [(label: String, bytes: Int64, color: Color)] = [
-            ("Система и файлы", otherUsed, .secondary.opacity(0.55)),
-            ("Серая зона", grayBytes, .indigo),
-            ("Проверить (B)", reviewBytes, .orange),
-            ("Безопасно (A)", safeBytes, .green),
+            (t("Система и файлы", "System & Files"), otherUsed, .secondary.opacity(0.55)),
+            (t("Серая зона", "Gray Zone"), grayBytes, .indigo),
+            (t("Проверить (B)", "Review (B)"), reviewBytes, .orange),
+            (t("Безопасно (A)", "Safe (A)"), safeBytes, .green),
             ("Purgeable", purgeable, .purple),
-            ("Свободно", freeBytes, .gray.opacity(0.18))
+            (t("Свободно", "Free"), freeBytes, .gray.opacity(0.18))
         ]
 
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Карта диска (\(ByteFormat.string(total)))")
+            Text("\(t("Карта диска", "Storage Map")) (\(ByteFormat.string(total)))")
                 .font(.headline)
 
             GeometryReader { geo in
@@ -183,7 +206,7 @@ struct DashboardView: View {
 
     private func summaryGroupsSection(_ report: ScanReport) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Разбивка по уровням риска")
+            Text(t("Разбивка по уровням риска", "Breakdown by Risk Level"))
                 .font(.headline)
 
             ForEach(RiskLevel.allCases, id: \.self) { risk in
@@ -198,9 +221,9 @@ struct DashboardView: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(risk.title)
+                            Text(L10n.riskTitle(risk, lang: vm.language))
                                 .font(.headline)
-                            Text("\(items.count) объектов")
+                            Text("\(items.count) \(t("объектов", "items"))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -219,9 +242,15 @@ struct DashboardView: View {
             if !report.grayZoneNodes.isEmpty {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Серая зона: \(report.grayZoneNodes.count) нераспознанных папок (≥ 50 МБ)")
+                        Text(t(
+                            "Серая зона: \(report.grayZoneNodes.count) нераспознанных папок (≥ 50 МБ)",
+                            "Gray Zone: \(report.grayZoneNodes.count) unclassified folders (≥ 50 MB)"
+                        ))
                             .font(.subheadline.weight(.semibold))
-                        Text("Можно посмотреть точный анонимизированный JSON и запустить AI-триаж.")
+                        Text(t(
+                            "Можно посмотреть точный анонимизированный JSON и запустить AI-триаж.",
+                            "Inspect the exact sanitized JSON payload and run optional AI triage."
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -230,7 +259,7 @@ struct DashboardView: View {
                         vm.showPayloadInspector = true
                     }
                     .buttonStyle(.bordered)
-                    Button("Перейти") {
+                    Button(t("Перейти", "Open")) {
                         vm.selectedSection = .grayZone
                     }
                     .buttonStyle(.borderedProminent)
@@ -246,9 +275,12 @@ struct DashboardView: View {
             Image(systemName: "externaldrive.badge.checkmark")
                 .font(.system(size: 44))
                 .foregroundStyle(.secondary)
-            Text("Нажмите «Сканировать диск» для аудита")
+            Text(t("Нажмите «Сканировать диск» для аудита", "Click \"Scan Disk\" to Start Audit"))
                 .font(.headline)
-            Text("CliCla использует быстрый обход getattrlistbulk, проверяет открытые процессы, .git-репозитории и детерминированные правила (0 токенов).")
+            Text(t(
+                "CliCla использует параллельный обход getattrlistbulk, проверяет открытые процессы, .git-репозитории и детерминированные правила (0 токенов).",
+                "CliCla uses parallel getattrlistbulk scanning, checks open processes, .git repositories, and deterministic rules (0 tokens)."
+            ))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -261,7 +293,7 @@ struct DashboardView: View {
 
     private var cleanupResultsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Результаты последнего запуска")
+            Text(t("Результаты последнего запуска", "Last Cleanup Results"))
                 .font(.headline)
             ForEach(vm.lastCleanupResults) { r in
                 HStack(alignment: .top, spacing: 8) {

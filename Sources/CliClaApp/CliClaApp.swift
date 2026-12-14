@@ -16,22 +16,34 @@ struct CliClaMacApp: App {
         MenuBarExtra("CliCla", systemImage: "sparkles.rectangle.stack") {
             VStack(alignment: .leading, spacing: 6) {
                 if let report = vm.report {
-                    Text("Свободно: \(ByteFormat.string(report.metrics.availableBytes))")
+                    Text("\(L10n.t("Свободно", "Free", lang: vm.language)): \(ByteFormat.string(report.metrics.availableBytes))")
                         .font(.headline)
-                    Text("К очистке (A): \(ByteFormat.string(report.safeReclaimableBytes, approximate: true))")
+                    Text("\(L10n.t("К очистке (A)", "Safe to clean (A)", lang: vm.language)): \(ByteFormat.string(report.safeReclaimableBytes, approximate: true))")
                         .font(.caption)
                 } else {
-                    Text("CliCla — аудит диска")
+                    Text(L10n.t("CliCla — аудит диска", "CliCla — Disk Audit", lang: vm.language))
                         .font(.headline)
                 }
                 Divider()
-                Button("Запустить аудит") {
+                Button(L10n.t("Запустить аудит", "Run Disk Audit", lang: vm.language)) {
                     Task { await vm.runScan() }
                 }
-                Button("Проверить обновления...") {
+                if let report = vm.report, report.safeReclaimableBytes > 0 {
+                    Button(
+                        vm.isDryRun
+                            ? L10n.t("Dry-Run: очистить Группу A", "Dry-Run: Clean Group A", lang: vm.language)
+                            : L10n.t("Очистить Группу A (\(ByteFormat.string(report.safeReclaimableBytes, approximate: true)))", "Clean Group A (\(ByteFormat.string(report.safeReclaimableBytes, approximate: true)))", lang: vm.language)
+                    ) {
+                        NSApplication.shared.activate(ignoringOtherApps: true)
+                        vm.triggerQuickSafeClean()
+                    }
+                }
+                Button(L10n.t("Проверить обновления...", "Check for Updates...", lang: vm.language)) {
+                    NSApplication.shared.activate(ignoringOtherApps: true)
                     vm.showUpdateSheet = true
                 }
-                Button("Выйти из CliCla") {
+                Divider()
+                Button(L10n.t("Выйти из CliCla", "Quit CliCla", lang: vm.language)) {
                     NSApplication.shared.terminate(nil)
                 }
             }
@@ -76,6 +88,18 @@ struct MainContentView: View {
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Button {
+                    Task { await vm.runScan() }
+                } label: {
+                    Label(
+                        L10n.t("Сканировать", "Scan", lang: vm.language),
+                        systemImage: "magnifyingglass"
+                    )
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(vm.isScanning)
+            }
+            ToolbarItem(placement: .automatic) {
+                Button {
                     vm.showUpdateSheet = true
                 } label: {
                     Label(
@@ -85,13 +109,20 @@ struct MainContentView: View {
                 }
             }
         }
-        .alert("Подтвердите реальную очистку", isPresented: $vm.showConfirmRealClean) {
-            Button("Отмена", role: .cancel) {}
-            Button("Очистить (\(vm.selectedFindings.count) шт.)", role: .destructive) {
+        .alert(L10n.t("Подтвердите реальную очистку", "Confirm Real Cleanup", lang: vm.language), isPresented: $vm.showConfirmRealClean) {
+            Button(L10n.t("Отмена", "Cancel", lang: vm.language), role: .cancel) {}
+            Button(
+                L10n.t("Очистить (\(vm.selectedFindings.count) шт.)", "Clean (\(vm.selectedFindings.count) items)", lang: vm.language),
+                role: .destructive
+            ) {
                 Task { await vm.executeSelectedCleanup() }
             }
         } message: {
-            Text("Выбранные объекты (\(ByteFormat.string(vm.selectedBytes, approximate: true))) будут перенесены в Корзину или очищены штатными командами. Операция запишется в Audit Log.")
+            Text(L10n.t(
+                "Выбранные объекты (\(ByteFormat.string(vm.selectedBytes, approximate: true))) будут перенесены в Корзину или очищены штатными командами. Операция запишется в Audit Log.",
+                "Selected items (\(ByteFormat.string(vm.selectedBytes, approximate: true))) will be moved to Trash or cleaned via native commands. All actions are recorded in the Audit Log.",
+                lang: vm.language
+            ))
         }
     }
 
@@ -108,6 +139,10 @@ struct MainContentView: View {
             FindingsListView(vm: vm, risk: .personal)
         case .grayZone:
             GrayZoneView(vm: vm)
+        case .largeFiles:
+            LargeFilesView(vm: vm)
+        case .projectArtifacts:
+            ProjectArtifactsView(vm: vm)
         case .uninstaller:
             UninstallerView(vm: vm)
         case .launchAgents:
@@ -174,6 +209,8 @@ struct MainContentView: View {
         case .review: return vm.findings(for: .review).count
         case .personal: return vm.findings(for: .personal).count
         case .grayZone: return vm.report?.grayZoneNodes.count
+        case .largeFiles: return vm.largeFiles.isEmpty ? nil : vm.largeFiles.count
+        case .projectArtifacts: return vm.projectArtifacts.isEmpty ? nil : vm.projectArtifacts.count
         case .uninstaller: return vm.installedApps.isEmpty ? nil : vm.installedApps.count
         case .launchAgents:
             let broken = vm.launchAgents.filter { !$0.programExists }.count
