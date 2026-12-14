@@ -1,0 +1,199 @@
+import XCTest
+import Foundation
+import Darwin
+@testable import CliClaCore
+
+final class CliClaCoreTests: XCTestCase {
+    private var tempDir: URL!
+
+    override func setUpWithError() throws {
+        tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CliClaTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        if let tempDir {
+            // Ensure read-only test dirs can be removed
+            let executor = ActionExecutor(safetyGuard: SafetyGuard(), auditLogger: AuditLogger(logFilePath: tempDir.appendingPathComponent("audit.jsonl").path))
+            _ = executor.safeRecursiveUnlink(path: tempDir.path)
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+    }
+
+    func testDiskScannerDeduplicatesHardlinksAndIgnoresSymlinks() throws {
+        let dir = tempDir.appendingPathComponent("hardlink_test", isDirectory: true)
+        let outsideDir = tempDir.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+
+        let payload = Data(repeating: 0xAB, count: 128 * 1024) // 128 KB
+        let fileA = dir.appendingPathComponent("a.bin")
+        let fileB = dir.appendingPathComponent("b.bin")
+        try payload.write(to: fileA)
+        XCTAssertEqual(link(fileA.path, fileB.path), 0, "Hardlink creation should succeed")
+
+        // Create an outside file + symlink inside `dir` pointing outside
+        let outsideFile = outsideDir.appendingPathComponent("big.bin")
+        try Data(repeating: 0xCD, count: 512 * 1024).write(to: outsideFile)
+        let symlinkURL = dir.appendingPathComponent("link_to_outside")
+        try FileManager.default.createSymbolicLink(at: symlinkURL, withDestinationURL: outsideDir)
+
+        let scanner = DiskScanner()
+        let measured = try XCTUnwrap(scanner.measurePath(dir.path))
+
+        XCTAssertTrue(measured.hasHardlinksDeduplicated, "Should flag deduplicated hardlinks")
+        XCTAssertEqual(measured.fileCount, 2)
+        // Allocated size should be ~128 KB (counted once), NOT ~256 KB and NOT including 512 KB symlink target!
+        XCTAssertGreaterThanOrEqual(measured.allocatedBytes, 128 * 1024)
+        XCTAssertLessThan(measured.allocatedBytes, 200 * 1024)
+    }
+
+    func testPrivacySanitizerBlocksPersonalDirsAndRedactsPII() {
+        let fakeHome = "/Users/alice"
+        let sanitizer = PrivacySanitizer(homeDirectory: fakeHome)
+
+        let nodes = [
+            ScannedNode(path: "/Users/alice/Documents/SecretClient", name: "SecretClient", allocatedBytes: 200_000_000, fileCount: 10, directoryCount: 1, isDirectory: true, lastModified: Date()),
+            ScannedNode(path: "/Users/alice/.ssh", name: ".ssh", allocatedBytes: 10_000, fileCount: 3, directoryCount: 0, isDirectory: true, lastModified: Date()),
+            ScannedNode(path: "/Users/alice/Library/Application Support/Claude/vm_bundles", name: "vm_bundles", allocatedBytes: 11_000_000_000, fileCount: 5, directoryCount: 1, isDirectory: true, lastModified: Date(), topChildrenNames: ["alice@corp.com", "550e8400-e29b-41d4-a716-446655440000"]),
+            ScannedNode(path: "/Users/alice/Work/ClientAlpha/node_modules", name: "node_modules", allocatedBytes: 600_000_000, fileCount: 1000, directoryCount: 50, isDirectory: true, lastModified: Date())
+        ]
+
+        let payload = sanitizer.buildPayload(nodes: nodes)
+        XCTAssertEqual(payload.blockedPathsCount, 2, "Documents and .ssh must be blocked")
+        XCTAssertEqual(payload.items.count, 2)
+        XCTAssertFalse(payload.exactJSONString.contains("alice"), "Username must never appear in JSON")
+        XCTAssertFalse(payload.exactJSONString.contains("SecretClient"), "Blocked personal dir must not appear")
+        XCTAssertFalse(payload.exactJSONString.contains("ClientAlpha"), "Custom project name must be anonymized")
+        XCTAssertFalse(payload.exactJSONString.contains("alice@corp.com"), "Email must be redacted")
+        XCTAssertTrue(payload.exactJSONString.contains("<EMAIL>"))
+        XCTAssertTrue(payload.exactJSONString.contains("<UUID>"))
+        XCTAssertTrue(payload.exactJSONString.contains("<PROJECT_DIR>/node_modules"))
+    }
+
+    func testSafetyGuardEnforcesStopListLLMRiskCapAndGitDirty() throws {
+        let guardEngine = SafetyGuard(homeDirectory: "/Users/alice")
+
+        // 1. StopList exact & prefix
+        XCTAssertFalse(guardEngine.isPathSafeToMutate("/").safe)
+        XCTAssertFalse(guardEngine.isPathSafeToMutate("/System/Library").safe)
+        XCTAssertFalse(guardEngine.isPathSafeToMutate("/Users/alice/.ssh/id_ed25519").safe)
+        XCTAssertFalse(guardEngine.isPathSafeToMutate("/Users/alice/Library/Keychains/login.keychain-db").safe)
+
+        // 2. Symlink escape pointing to /System
+        let evilLink = tempDir.appendingPathComponent("evil_cache_link")
+        try FileManager.default.createSymbolicLink(atPath: evilLink.path, withDestinationPath: "/System")
+        XCTAssertFalse(guardEngine.isPathSafeToMutate(evilLink.path).safe, "Symlink pointing to /System must be blocked")
+
+        // 3. LLM Risk Cap: AI-estimated Risk A must be downgraded to Risk B & deselected
+        let aiFinding = Finding(
+            path: tempDir.appendingPathComponent("some_cache").path,
+            displayName: "Some Cache",
+            category: "AI",
+            estimatedBytes: 100_000_000,
+            risk: .safe,
+            source: .aiEstimate,
+            explanation: "AI thinks it's safe",
+            consequence: "Re-downloads",
+            action: .moveToTrash,
+            isSelected: true
+        )
+        let enforcedAI = guardEngine.enforce(on: aiFinding)
+        XCTAssertEqual(enforcedAI.risk, .review)
+        XCTAssertFalse(enforcedAI.isSelected)
+
+        // 4. Dirty git repo must be forced to Risk C (personal)
+        let dirtyGitFinding = Finding(
+            path: tempDir.appendingPathComponent("my_repo").path,
+            displayName: "My Repo",
+            category: "Dev",
+            estimatedBytes: 500_000_000,
+            risk: .safe,
+            source: .deterministicRule,
+            explanation: "Test",
+            consequence: "Test",
+            action: .moveToTrash,
+            context: EnrichmentContext(hasGitRepo: true, isGitDirty: true),
+            isSelected: true
+        )
+        let enforcedGit = guardEngine.enforce(on: dirtyGitFinding)
+        XCTAssertEqual(enforcedGit.risk, .personal)
+        XCTAssertFalse(enforcedGit.isSelected)
+
+        // 5. Open FD downgrades Risk A to Risk B
+        let openFDFinding = Finding(
+            path: tempDir.appendingPathComponent("active_cache").path,
+            displayName: "Active Cache",
+            category: "Cache",
+            estimatedBytes: 100_000_000,
+            risk: .safe,
+            source: .deterministicRule,
+            explanation: "Test",
+            consequence: "Test",
+            action: .directUnlink,
+            context: EnrichmentContext(openByProcesses: ["Xcode"]),
+            isSelected: true
+        )
+        let enforcedFD = guardEngine.enforce(on: openFDFinding)
+        XCTAssertEqual(enforcedFD.risk, .review)
+        XCTAssertFalse(enforcedFD.isSelected)
+    }
+
+    func testActionExecutorDryRunAndReadOnlyUnlinkWithoutFollowingSymlinks() async throws {
+        let auditPath = tempDir.appendingPathComponent("audit.jsonl").path
+        let logger = AuditLogger(logFilePath: auditPath)
+        let executor = ActionExecutor(safetyGuard: SafetyGuard(), auditLogger: logger)
+
+        // Create a read-only Go-cache-like directory containing a symlink to a protected target outside
+        let targetDir = tempDir.appendingPathComponent("ro_gomod_cache", isDirectory: true)
+        let nestedDir = targetDir.appendingPathComponent("mod/pkg", isDirectory: true)
+        let outsideProtected = tempDir.appendingPathComponent("important_outside", isDirectory: true)
+        let outsideFile = outsideProtected.appendingPathComponent("keep_me.txt")
+
+        try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outsideProtected, withIntermediateDirectories: true)
+        try Data("precious".utf8).write(to: outsideFile)
+
+        let roFile = nestedDir.appendingPathComponent("go.mod")
+        try Data("module example".utf8).write(to: roFile)
+        try FileManager.default.createSymbolicLink(
+            at: nestedDir.appendingPathComponent("escape_link"),
+            withDestinationURL: outsideProtected
+        )
+
+        // Make file and directory read-only like Go module cache
+        chmod(roFile.path, 0o444)
+        chmod(nestedDir.path, 0o555)
+
+        let finding = Finding(
+            path: targetDir.path,
+            displayName: "Go Mod Cache",
+            category: "Dev",
+            estimatedBytes: 4096,
+            risk: .safe,
+            source: .deterministicRule,
+            explanation: "Test",
+            consequence: "Test",
+            action: .directUnlink,
+            isSelected: true
+        )
+
+        // 1. Dry-run must NOT delete anything
+        let dryResults = await executor.execute(findings: [finding], dryRun: true)
+        XCTAssertEqual(dryResults.count, 1)
+        XCTAssertTrue(dryResults[0].succeeded)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: targetDir.path))
+
+        // 2. Real DirectUnlink must delete read-only cache AND leave outside symlink target untouched!
+        let realResults = await executor.execute(findings: [finding], dryRun: false)
+        XCTAssertEqual(realResults.count, 1)
+        XCTAssertTrue(realResults[0].succeeded, realResults[0].message)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: targetDir.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outsideFile.path), "Symlink target outside deleted dir MUST survive!")
+
+        // 3. Audit log must record both entries
+        let history = await logger.readHistory()
+        XCTAssertEqual(history.count, 2)
+    }
+}
