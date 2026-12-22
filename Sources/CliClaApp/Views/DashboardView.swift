@@ -111,7 +111,7 @@ struct DashboardView: View {
                     Text(vm.report == nil && !vm.isScanning
                          ? t("Узнайте, что занимает место. Проверка не удаляет файлы.", "See what takes up space. Scanning keeps all your files intact.")
                          : vm.statusMessage)
-                        .font(NeoTheme.body(14)).lineLimit(3).help(vm.statusMessage)
+                        .font(NeoTheme.body(14)).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(vm.statusMessage)
                     let review = vm.findings(for: .review).filter { !$0.isBlockedBySafety }.estimatedFootprint
                     if vm.report != nil, !vm.isScanning, review > 0 {
                         Text(t("Ещё \(ByteFormat.string(review, approximate: true)) требует вашей проверки.",

@@ -98,5 +98,12 @@ extension DecisionAuditTests {
         XCTAssertEqual(ByteFormat.localized("12 Б", english: true), "12 B")
         XCTAssertEqual(ByteFormat.localized("12 KB", english: true), "12 KB")
         XCTAssertEqual(ByteFormat.localized("12 КБ", english: nil), "12 КБ")
+        ByteFormat.useEnglishUnits(false)
+        defer { ByteFormat.useEnglishUnits(nil) }
+        XCTAssertEqual(ByteFormat.string(0), "0 Б")
+        XCTAssertEqual(ByteFormat.string(999, approximate: true), "~999 Б")
+        XCTAssertTrue(ByteFormat.string(1000).hasSuffix(" КБ"))
+        ByteFormat.useEnglishUnits(true)
+        XCTAssertEqual(ByteFormat.string(0), "0 B")
     }
 }

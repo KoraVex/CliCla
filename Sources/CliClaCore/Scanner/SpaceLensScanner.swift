@@ -58,8 +58,9 @@ public final class SpaceLensScanner: Sendable {
             roots += next
             frontier = next
         }
-        let stats = scanner.scanRoots(roots, options: DiskScanner.Options(minTopLevelBytes: minBytes),
-                                      cancellationToken: cancellationToken)
+        var options = DiskScanner.Options(minTopLevelBytes: minBytes)
+        options.excludedPrefixes = Self.exclusions(options.excludedPrefixes, opening: root)
+        let stats = scanner.scanRoots(roots, options: options, cancellationToken: cancellationToken)
         guard cancellationToken?.isCancelled != true else { return [] }
         let byParent = Dictionary(grouping: stats.nodes) { ($0.path as NSString).deletingLastPathComponent }
 
@@ -77,6 +78,11 @@ public final class SpaceLensScanner: Sendable {
             }
         }
         return build(root, depth: 0)
+    }
+
+    /// A folder on an external disk was opened on purpose. Skipping it would report an empty folder.
+    static func exclusions(_ prefixes: [String], opening root: String) -> [String] {
+        root.hasPrefix("/Volumes/") ? prefixes.filter { $0 != "/Volumes" } : prefixes
     }
 
     private static let maxRoots = 4000

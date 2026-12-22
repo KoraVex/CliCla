@@ -61,4 +61,12 @@ final class MetalShaderCacheTests: XCTestCase {
         XCTAssertTrue(top[1].children.isEmpty, "A package is one object")
         XCTAssertEqual(SpaceLensScanner().inspectDirectory(path: home, levels: 0).map(\.allocatedBytes), top.map(\.allocatedBytes))
     }
+
+    func testFolderMapOpensFoldersOnExternalDisks() {
+        let usual = DiskScanner.Options().excludedPrefixes
+        XCTAssertFalse(SpaceLensScanner.exclusions(usual, opening: "/Volumes/Disk/home").contains("/Volumes"))
+        XCTAssertTrue(SpaceLensScanner.exclusions(usual, opening: "/Volumes/Disk/home").contains("/System"))
+        XCTAssertEqual(SpaceLensScanner.exclusions(usual, opening: "/"), usual, "The map of the Mac must not walk other disks")
+        XCTAssertEqual(SpaceLensScanner.exclusions(usual, opening: "/Users"), usual)
+    }
 }

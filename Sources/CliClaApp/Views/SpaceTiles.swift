@@ -192,7 +192,7 @@ struct SpaceTiles: View {
         func title(_ width: CGFloat) -> GraphicsContext.ResolvedText {
             // Canvas text wraps instead of truncating, so shorten it by measured width.
             var value = name
-            let font: Font = small ? .system(size: 11, weight: .semibold) : NeoTheme.heading(13)
+            let font: Font = small ? .system(size: 11 * NeoTheme.textScale, weight: .semibold) : NeoTheme.heading(13)
             func made(_ s: String) -> GraphicsContext.ResolvedText { context.resolve(Text(s).font(font).foregroundStyle(color)) }
             var text = made(value)
             while value.count > 2, text.measure(in: CGSize(width: 10_000, height: 40)).width > width {

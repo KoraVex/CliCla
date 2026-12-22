@@ -123,6 +123,8 @@ struct MainContentView: View {
                 Task { await vm.executeSelectedCleanup(confirmed: request) }
             }
         }
+        // Text without its own font follows the text size setting too, sheets included.
+        .font(NeoTheme.body())
     }
 
     /// Notices come and go, so they sit below the page: at the top they moved every button under the pointer.

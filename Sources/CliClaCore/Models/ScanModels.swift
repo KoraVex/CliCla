@@ -382,11 +382,16 @@ public enum ByteFormat {
     }
 
     public static func string(_ bytes: Int64, approximate: Bool = false) -> String {
+        let language = english.withLock { $0 }
+        // The formatter spells small values out in the system language: "0 bytes".
+        if let language, bytes < 1000 {
+            return "\(approximate ? "~" : "")\(max(0, bytes)) \(language ? "B" : "Б")"
+        }
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
         formatter.allowsNonnumericFormatting = false // "0", not "Zero bytes"
         formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB, .useTB]
-        let formatted = localized(formatter.string(fromByteCount: max(0, bytes)), english: english.withLock { $0 })
+        let formatted = localized(formatter.string(fromByteCount: max(0, bytes)), english: language)
         return approximate ? "~\(formatted)" : formatted
     }
 }

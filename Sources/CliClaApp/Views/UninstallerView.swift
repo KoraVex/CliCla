@@ -13,6 +13,41 @@ struct UninstallerView: View {
     @State private var selectedApp: InstalledAppRecord?
     @State private var appPendingUninstall: InstalledAppRecord?
 
+    private func relatedCount(_ app: InstalledAppRecord) -> some View {
+        Text("\(t("связано", "related")): \(app.relatedPaths.count)")
+            .font(NeoTheme.micro(10)).foregroundStyle(NeoTheme.inkMuted)
+    }
+
+    @ViewBuilder private func stateTag(_ app: InstalledAppRecord) -> some View {
+        if app.protected {
+            NeoTag(text: t("ЗАЩИЩЕНО", "PROTECTED"), color: NeoTheme.slate)
+        } else if app.isRunning {
+            NeoTag(text: t("ОТКРЫТО", "OPEN"), color: NeoTheme.phosphor)
+        }
+    }
+
+    /// Why CliCla cannot remove the app itself, and what to do instead.
+    private func manualRemoval(_ app: InstalledAppRecord) -> String? {
+        if app.bundleId.lowercased() == "com.clicla.app" {
+            return t("Это сама CliCla. Чтобы удалить её, закройте программу и перетащите её в Корзину в Finder.",
+                     "This is CliCla itself. To remove it, quit the app and drag it to the Trash in Finder.")
+        }
+        if app.bundleId.lowercased().hasPrefix("com.apple.") {
+            return t("Программы Apple CliCla не удаляет. Если она вам не нужна, перетащите её в Корзину в Finder.",
+                     "CliCla does not remove Apple apps. If you do not need this one, drag it to the Trash in Finder.")
+        }
+        if app.protected {
+            return t("У программы нет идентификатора, поэтому CliCla не может надёжно найти её файлы и не удаляет её. Перетащите программу в Корзину в Finder.",
+                     "This app has no identifier, so CliCla cannot reliably find its files and does not remove it. Drag the app to the Trash in Finder.")
+        }
+        guard app.needsAdministrator else { return nil }
+        return app.relatedPaths.isEmpty
+            ? t("Эту программу установили для всех пользователей, и для её удаления нужен пароль администратора. Перетащите её в Корзину в Finder: macOS спросит пароль.",
+                "This app was installed for all users, so removing it needs an administrator password. Drag it to the Trash in Finder: macOS will ask for the password.")
+            : t("Эту программу установили для всех пользователей, и для её удаления нужен пароль администратора. Сначала отметьте ниже связанные файлы и перенесите их, затем перетащите программу в Корзину в Finder: macOS спросит пароль.",
+                "This app was installed for all users, so removing it needs an administrator password. First select and move its related files below, then drag the app to the Trash in Finder: macOS will ask for the password.")
+    }
+
     private var filteredApps: [InstalledAppRecord] {
         if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return vm.installedApps
@@ -72,6 +107,11 @@ struct UninstallerView: View {
 
                         ScrollView {
                             LazyVStack(spacing: 6) {
+                                if filteredApps.isEmpty {
+                                    Text(t("Ничего не найдено", "Nothing found"))
+                                        .font(NeoTheme.body(12)).foregroundStyle(NeoTheme.inkMuted)
+                                        .frame(maxWidth: .infinity).padding(.top, 24)
+                                }
                                 ForEach(filteredApps) { app in
                                     let isSel = selectedApp?.id == app.id
                                     Button {
@@ -83,23 +123,21 @@ struct UninstallerView: View {
                                                 NeoAppIconView(appPath: app.appPath, size: 26)
 
                                                 VStack(alignment: .leading, spacing: 2) {
-                                                    HStack(spacing: 5) {
-                                                        Text(app.name)
-                                                            .font(NeoTheme.heading(12.5))
-                                                            .foregroundStyle(NeoTheme.ink)
-                                                            .lineLimit(1)
-                                                        if app.protected {
-                                                            NeoTag(text: t("ЗАЩИЩЕНО", "PROTECTED"), color: NeoTheme.slate)
-                                                        } else if app.isRunning {
-                                                            NeoTag(text: t("ОТКРЫТО", "OPEN"), color: NeoTheme.phosphor)
-                                                        }
+                                                    Text(app.name)
+                                                        .font(NeoTheme.heading(12.5))
+                                                        .foregroundStyle(NeoTheme.ink)
+                                                        .lineLimit(1)
+                                                    // A protected app has no list of related files.
+                                                    // Large text in a narrow column keeps the tag and drops the count.
+                                                    ViewThatFits(in: .horizontal) {
+                                                        HStack(spacing: 5) { if !app.protected { relatedCount(app) }; stateTag(app) }
+                                                        HStack { stateTag(app) }
                                                     }
-                                                    Text("\(t("связанных файлов", "related files")): \(app.relatedPaths.count)")
-                                                        .font(NeoTheme.micro(10))
-                                                        .foregroundStyle(NeoTheme.inkMuted)
+                                                    .lineLimit(1)
                                                 }
                                                 Spacer()
                                                 Text(ByteFormat.string(app.totalBytes))
+                                                    .lineLimit(1).fixedSize()
                                                     .font(NeoTheme.label(11.5).monospacedDigit())
                                                     .foregroundStyle(NeoTheme.ink)
                                             }
@@ -216,9 +254,8 @@ struct UninstallerView: View {
                             .overlay(Rectangle().strokeBorder(NeoTheme.amber, lineWidth: 1.5))
                         }
 
-                        if app.needsAdministrator && !app.protected {
-                            Text(t("Эту программу установили для всех пользователей, и для её удаления нужен пароль администратора. Сначала отметьте ниже связанные файлы и перенесите их, затем перетащите программу в Корзину в Finder: macOS спросит пароль.",
-                                   "This app was installed for all users, so removing it needs an administrator password. First select and move its related files below, then drag the app to the Trash in Finder: macOS will ask for the password."))
+                        if let notice = manualRemoval(app) {
+                            Text(notice)
                                 .font(NeoTheme.body(12)).foregroundStyle(NeoTheme.amber)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
