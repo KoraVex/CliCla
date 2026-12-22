@@ -86,5 +86,5 @@ swift run clicla doctor
 - Архитектура и инварианты: [docs/architecture/pipeline-and-safety.md](docs/architecture/pipeline-and-safety.md)
 - Обновляльщик: [docs/features/updater.md](docs/features/updater.md)
 - Сборка, тесты и нотаризация: [docs/development/build-and-release.md](docs/development/build-and-release.md)
-- Сайт: [docs/development/website.md](docs/development/website.md)
+- [Сайт](https://koravex.github.io/CliCla/ru/) и как его менять: [docs/development/website.md](docs/development/website.md)
 - История изменений: [CHANGELOG.md](CHANGELOG.md)
