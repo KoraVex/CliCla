@@ -5,7 +5,13 @@ import Foundation
 public struct SystemMetricsCollector: Sendable {
     public init() {}
 
-    public func collectVolumeMetrics(path: String = "/") -> DiskMetrics {
+    public func availableBytes() -> Int64? {
+        var fs = statfs()
+        guard statfs("/", &fs) == 0 else { return nil }
+        return Int64(fs.f_bavail) * Int64(fs.f_bsize)
+    }
+
+    public func collectVolumeMetrics(path: String = "/", includeSnapshots: Bool = true) -> DiskMetrics {
         let url = URL(fileURLWithPath: path)
         let keys: Set<URLResourceKey> = [
             .volumeTotalCapacityKey,
@@ -25,7 +31,7 @@ public struct SystemMetricsCollector: Sendable {
 
         let physicallyUsed = max(0, total - available)
         let purgeable = max(0, importantAvailable - available)
-        let snapshots = listLocalAPFSSnapshots()
+        let snapshots = includeSnapshots ? listLocalAPFSSnapshots() : []
 
         return DiskMetrics(
             totalBytes: total,
@@ -99,25 +105,26 @@ public struct SystemMetricsCollector: Sendable {
         if let brewBin = brewPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
             let cachePathRes = ShellRunner.run(executable: brewBin, arguments: ["--cache"])
             let cachePath = cachePathRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cachePath.isEmpty, let node = scanner.measurePath(cachePath), node.allocatedBytes > 25 * 1024 * 1024 {
-                findings.append(
-                    Finding(
+            if cachePathRes.exitCode == 0, cachePath.hasPrefix("/"),
+               let node = scanner.measurePath(cachePath), let preview = BrewPreview.run(brewBin) {
+                var candidate = Finding(
                         path: cachePath,
-                        displayName: "Кэш загрузок Homebrew",
+                        displayName: "Очистка Homebrew",
                         category: "Инструменты разработки",
-                        estimatedBytes: node.allocatedBytes,
-                        isApproximateSize: false,
-                        risk: .safe,
+                        estimatedBytes: preview.bytes,
+                        isApproximateSize: true,
+                        risk: .review,
                         source: .systemCollector,
-                        explanation: "Архивы формул и cask-установщиков Homebrew. Очищается нативной командой без повреждения пакетов.",
-                        consequence: "Установленные формулы не пострадают; при переустановке пакеты скачаются заново.",
+                        explanation: "Размер кэша \(ByteFormat.string(node.allocatedBytes)). Пробный запуск Homebrew нашёл объектов: \(preview.count). Показана оценка менеджера.",
+                        consequence: "Homebrew также может удалить устаревшие версии пакетов вне кэша. Проверьте brew cleanup -n --prune=all.",
                         action: .nativeCommand(
                             executable: brewBin,
                             arguments: ["cleanup", "--prune=all"],
                             displayCommand: "brew cleanup --prune=all"
                         )
                     )
-                )
+                candidate.previewDigest = preview.digest
+                findings.append(candidate)
             }
         }
 
@@ -197,47 +204,5 @@ public struct SystemMetricsCollector: Sendable {
         }
 
         return findings
-    }
-}
-
-public struct ShellOutput: Sendable {
-    public let exitCode: Int32
-    public let stdout: String
-    public let stderr: String
-}
-
-public enum ShellRunner {
-    public static func run(executable: String, arguments: [String], timeoutSeconds: TimeInterval = 15) -> ShellOutput {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
-        do {
-            try process.run()
-        } catch {
-            return ShellOutput(exitCode: -1, stdout: "", stderr: error.localizedDescription)
-        }
-
-        let deadline = Date().addingTimeInterval(timeoutSeconds)
-        while process.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        if process.isRunning {
-            process.terminate()
-            return ShellOutput(exitCode: -2, stdout: "", stderr: "Timed out after \(timeoutSeconds)s")
-        }
-
-        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        return ShellOutput(
-            exitCode: process.terminationStatus,
-            stdout: String(data: outData, encoding: .utf8) ?? "",
-            stderr: String(data: errData, encoding: .utf8) ?? ""
-        )
     }
 }

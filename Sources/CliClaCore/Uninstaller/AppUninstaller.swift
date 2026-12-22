@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 public struct InstalledAppRecord: Codable, Sendable, Identifiable, Equatable, Hashable {
     public var id: String { appPath }
@@ -6,8 +7,13 @@ public struct InstalledAppRecord: Codable, Sendable, Identifiable, Equatable, Ha
     public let bundleId: String
     public let executableName: String
     public let appPath: String
+    public let identity: FileIdentity?
+    public var protected: Bool {
+        bundleId.isEmpty || bundleId.lowercased().hasPrefix("com.apple.") ||
+        bundleId.lowercased() == "com.clicla.app" || identity == nil
+    }
     public let appBytes: Int64
-    public let relatedPaths: [RelatedAppArtifact]
+    public fileprivate(set) var relatedPaths: [RelatedAppArtifact]
     public let isRunning: Bool
 
     public var totalBytes: Int64 {
@@ -27,6 +33,7 @@ public struct InstalledAppRecord: Codable, Sendable, Identifiable, Equatable, Ha
         self.bundleId = bundleId
         self.executableName = executableName
         self.appPath = appPath
+        self.identity = FileIdentity(path: appPath)
         self.appBytes = appBytes
         self.relatedPaths = relatedPaths
         self.isRunning = isRunning
@@ -39,12 +46,14 @@ public struct RelatedAppArtifact: Codable, Sendable, Identifiable, Equatable, Ha
     public let kind: String
     public let bytes: Int64
     public let launchdLabel: String?
+    public let identity: FileIdentity?
 
     public init(path: String, kind: String, bytes: Int64, launchdLabel: String? = nil) {
         self.path = path
         self.kind = kind
         self.bytes = bytes
         self.launchdLabel = launchdLabel
+        self.identity = FileIdentity(path: path)
     }
 }
 
@@ -72,29 +81,30 @@ public final class AppUninstaller: Sendable {
         let fm = FileManager.default
         let openFiles = enricher.snapshotOpenFiles()
         var records: [InstalledAppRecord] = []
+        let index = libraryIndex()
 
         for dir in appDirectories {
             guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { continue }
             for entry in entries where entry.hasSuffix(".app") {
                 let appPath = (dir as NSString).appendingPathComponent(entry)
-                // Skip protected Apple system apps
+                guard CacheCatalog.isDirectory(appPath) else { continue }
                 let plistPath = (appPath as NSString).appendingPathComponent("Contents/Info.plist")
                 guard let plist = NSDictionary(contentsOfFile: plistPath) else { continue }
                 let bundleId = (plist["CFBundleIdentifier"] as? String) ?? ""
-                if bundleId.hasPrefix("com.apple.") { continue }
-
-                let displayName = (plist["CFBundleDisplayName"] as? String)
-                    ?? (plist["CFBundleName"] as? String)
-                    ?? (entry as NSString).deletingPathExtension
+                let displayName = ["CFBundleDisplayName", "CFBundleName"].compactMap {
+                    (plist[$0] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                }.first { !$0.isEmpty } ?? (entry as NSString).deletingPathExtension
                 let execName = (plist["CFBundleExecutable"] as? String) ?? displayName
-
+                let protected = bundleId.isEmpty || bundleId.lowercased().hasPrefix("com.apple.") ||
+                    bundleId.lowercased() == "com.clicla.app"
                 let appSize = scanner.measurePath(appPath)?.allocatedBytes ?? 0
-                let related = findRelatedArtifacts(
+                let related = protected ? [] : findRelatedArtifacts(
                     bundleId: bundleId,
                     appName: displayName,
-                    execName: execName
+                    index: index
                 )
-                let running = !openFiles.processesUsing(prefix: appPath).isEmpty
+                let running = !openFiles.processesUsing(prefix: appPath).isEmpty ||
+                    (!bundleId.isEmpty && !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty)
 
                 records.append(
                     InstalledAppRecord(
@@ -110,7 +120,12 @@ public final class AppUninstaller: Sendable {
             }
         }
 
-        return records.sorted { $0.totalBytes > $1.totalBytes }
+        let counts = Dictionary(grouping: records.flatMap(\.relatedPaths), by: \.path)
+        return records.map { record in
+            var unique = record
+            unique.relatedPaths.removeAll { counts[$0.path]?.count != 1 }
+            return unique
+        }.sorted { $0.totalBytes > $1.totalBytes }
     }
 
     public func findRelatedArtifacts(
@@ -118,51 +133,45 @@ public final class AppUninstaller: Sendable {
         appName: String,
         execName: String
     ) -> [RelatedAppArtifact] {
-        let fm = FileManager.default
-        let lowerBundle = bundleId.lowercased()
-        let normName = InstalledAppsGraph.normalize(appName)
-        let normExec = InstalledAppsGraph.normalize(execName)
+        findRelatedArtifacts(bundleId: bundleId, appName: appName, index: libraryIndex())
+    }
 
-        // Exact matchers only (no loose 2-char substring matches)
-        func matchesEntry(_ entryName: String) -> Bool {
-            let lower = entryName.lowercased()
-            let base = (lower as NSString).deletingPathExtension
-            let normEntry = InstalledAppsGraph.normalize(entryName)
-
-            if !lowerBundle.isEmpty {
-                if lower == lowerBundle || base == lowerBundle || lower.hasPrefix(lowerBundle + ".") {
-                    return true
-                }
-                // Group containers: <TEAMID>.<bundleId>
-                if lower.hasSuffix("." + lowerBundle) {
-                    return true
-                }
-            }
-            if normName.count >= 4 && (normEntry == normName || normEntry == normExec) {
-                return true
-            }
-            return false
-        }
-
+    private typealias LibraryIndex = [(directory: String, kind: String, names: [String])]
+    private func libraryIndex() -> LibraryIndex {
         let searchLocations: [(relative: String, kind: String)] = [
             ("Library/Application Support", "Application Support"),
             ("Library/Caches", "Caches"),
             ("Library/Preferences", "Preferences"),
             ("Library/Containers", "Containers"),
-            ("Library/Group Containers", "Group Containers"),
             ("Library/HTTPStorages", "HTTPStorages"),
             ("Library/WebKit", "WebKit"),
             ("Library/Saved Application State", "Saved State"),
             ("Library/Logs", "Logs")
         ]
 
+        return searchLocations.map { location in
+            let dir = (homeDirectory as NSString).appendingPathComponent(location.relative)
+            return (dir, location.kind, (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [])
+        }
+    }
+
+    private func findRelatedArtifacts(bundleId: String, appName: String, index: LibraryIndex) -> [RelatedAppArtifact] {
+        let fm = FileManager.default
+        let lowerBundle = bundleId.lowercased()
+        guard !lowerBundle.isEmpty, !lowerBundle.hasPrefix("com.apple."), lowerBundle != "com.clicla.app" else { return [] }
+        // Helpers frequently reuse the parent executable. Team containers can have several owners.
+        func matchesEntry(_ name: String, agent: Bool = false) -> Bool {
+            let lower = name.lowercased()
+            if agent { return lower == lowerBundle || lower.hasPrefix(lowerBundle + ".") }
+            return lower == lowerBundle || lower == lowerBundle + ".plist" ||
+                lower == lowerBundle + ".savedstate" || (appName.count >= 4 && lower == appName.lowercased())
+        }
         var artifacts: [RelatedAppArtifact] = []
         var seen = Set<String>()
 
-        for loc in searchLocations {
-            let dirPath = (homeDirectory as NSString).appendingPathComponent(loc.relative)
-            guard let items = try? fm.contentsOfDirectory(atPath: dirPath) else { continue }
-            for item in items {
+        for loc in index {
+            let dirPath = loc.directory
+            for item in loc.names {
                 guard matchesEntry(item) else { continue }
                 let fullPath = (dirPath as NSString).appendingPathComponent(item)
                 guard seen.insert(fullPath).inserted else { continue }
@@ -178,7 +187,7 @@ public final class AppUninstaller: Sendable {
                 let fullPath = (launchDir as NSString).appendingPathComponent(plist)
                 let dict = NSDictionary(contentsOfFile: fullPath)
                 let label = (dict?["Label"] as? String) ?? ""
-                if matchesEntry(plist) || (!label.isEmpty && matchesEntry(label)) {
+                if matchesEntry(plist, agent: true) && matchesEntry(label, agent: true) {
                     if seen.insert(fullPath).inserted {
                         let bytes = scanner.measurePath(fullPath)?.allocatedBytes ?? 4096
                         artifacts.append(
@@ -199,6 +208,7 @@ public final class AppUninstaller: Sendable {
 
     /// Converts an `InstalledAppRecord` into a list of typed `Finding` items ready for `ActionExecutor`.
     public func buildUninstallFindings(for app: InstalledAppRecord, includeAppBundle: Bool = true) -> [Finding] {
+        guard !app.protected else { return [] }
         var findings: [Finding] = []
 
         if includeAppBundle {
@@ -215,7 +225,7 @@ public final class AppUninstaller: Sendable {
                     action: .moveToTrash,
                     warnings: app.isRunning ? ["Приложение сейчас запущено — закройте его перед удалением."] : [],
                     isSelected: !app.isRunning
-                )
+                ).matchingSnapshot(app.identity)
             )
         }
 
@@ -238,8 +248,8 @@ public final class AppUninstaller: Sendable {
                     explanation: "Связанный файл/папка приложения \(app.name) в \(art.kind).",
                     consequence: "Будет перенесено в Корзину (можно восстановить).",
                     action: action,
-                    isSelected: !app.isRunning
-                )
+                    isSelected: false
+                ).matchingSnapshot(art.identity)
             )
         }
 

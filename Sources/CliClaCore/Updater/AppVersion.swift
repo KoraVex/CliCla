@@ -2,7 +2,7 @@ import Foundation
 
 public enum CliClaVersion {
     /// Must match root `VERSION` file (verified by unit tests).
-    public static let current = "1.8.0"
+    public static let current = "1.14.0"
 
     /// Reads the on-disk bundle version from `/Applications/CliCla.app/Contents/Info.plist`
     /// (so a running app never offers a rollback after `update.sh` already swapped the bundle on disk).

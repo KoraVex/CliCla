@@ -27,6 +27,10 @@ let package = Package(
             dependencies: ["CliClaCore"]
         ),
         .testTarget(
+            name: "CliClaAppTests",
+            dependencies: ["CliClaApp", "CliClaCore"]
+        ),
+        .testTarget(
             name: "CliClaCoreTests",
             dependencies: ["CliClaCore"]
         )

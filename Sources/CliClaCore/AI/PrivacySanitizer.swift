@@ -11,7 +11,7 @@ public struct PrivacySanitizer: Sendable {
         "Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music",
         ".ssh", ".gnupg", ".aws", ".kube", ".docker/config.json",
         "Library/Keychains", "Library/Mail", "Library/Messages", "Library/Cookies",
-        "Library/Safari", "Library/Passwords"
+        "Library/Safari", "Library/Passwords", "Library/Application Support/MobileSync"
     ]
 
     /// System/cache roots where exact path structure is safe to send (after PII redaction).
@@ -43,10 +43,12 @@ public struct PrivacySanitizer: Sendable {
 
         let now = Date()
 
-        for node in nodes.prefix(maxItems * 2) {
+        for node in nodes {
             if items.count >= maxItems { break }
 
-            if isBlocked(path: node.path) {
+            let ctx = contextsByPath[node.path] ?? .empty
+            let evidence = LocalEvidence(node, context: ctx, now: now)
+            if isBlocked(path: node.path) || evidence.protected {
                 blockedCount += 1
                 continue
             }
@@ -57,9 +59,12 @@ public struct PrivacySanitizer: Sendable {
             let itemId = String(format: "gz_%03d", items.count + 1)
             originalPathById[itemId] = node.path
 
-            let safeChildren = node.topChildrenNames.prefix(8).map { redactSegment($0).0 }
+            let safeChildren = node.topChildrenNames.prefix(8).map { name in
+                let (value, hidden) = redactSegment(name)
+                if hidden { redactedSegments += 1 }
+                return value
+            }
             let daysOld = max(0, Int(now.timeIntervalSince(node.lastModified) / 86400.0))
-            let ctx = contextsByPath[node.path] ?? .empty
 
             items.append(
                 SanitizedGrayZoneItem(
@@ -70,7 +75,10 @@ public struct PrivacySanitizer: Sendable {
                     daysSinceModified: daysOld,
                     topChildren: safeChildren,
                     isOpenByProcess: !ctx.openByProcesses.isEmpty,
-                    hasGitRepo: ctx.hasGitRepo
+                    hasGitRepo: ctx.hasGitRepo,
+                    reproducible: evidence.reproducible,
+                    inCacheTree: evidence.inCacheTree,
+                    recentlyModified: evidence.recentlyModified
                 )
             )
         }
@@ -90,11 +98,13 @@ public struct PrivacySanitizer: Sendable {
     }
 
     public func isBlocked(path: String) -> Bool {
-        let tildePath = replaceHomeWithTilde(path)
-        for prefix in Self.blockedHomePrefixes {
-            let blockedFull = "~/" + prefix
-            if tildePath == blockedFull || tildePath.hasPrefix(blockedFull + "/") {
-                return true
+        guard !path.utf8.contains(0), !path.split(separator: "/").contains("..") else { return true }
+        let url = URL(fileURLWithPath: path)
+        for candidate in [path, url.standardized.path, url.resolvingSymlinksInPath().path] {
+            let normalized = replaceHomeWithTilde(candidate).lowercased()
+            for prefix in Self.blockedHomePrefixes {
+                let blocked = "~/" + prefix.lowercased()
+                if normalized == blocked || normalized.hasPrefix(blocked + "/") { return true }
             }
         }
         return false
@@ -119,7 +129,7 @@ public struct PrivacySanitizer: Sendable {
         // anonymize intermediate project names, keep only well-known leaf or dot-dir structure.
         let parts = tildePath.split(separator: "/").map(String.init)
         guard parts.count >= 2 else {
-            return (tildePath, 0)
+            return ("<USER_DIR>", 1)
         }
 
         let leaf = parts.last ?? ""
@@ -155,6 +165,17 @@ public struct PrivacySanitizer: Sendable {
         return path
     }
 
+    // Never pass arbitrary filenames, project names or instructions to the model.
+    private static let knownNames: Set<String> = [
+        "Library", "Caches", "Application Support", "Developer", "Containers", "Group Containers",
+        "Arduino15", "opt", "usr", "local", ".cache", "Cache", "cache", "Code Cache",
+        "GPUCache", "DerivedData", "Xcode", "Logs", "logs", "tmp", "Temp", "build", ".build",
+        "target", "node_modules", ".git", ".venv", "Pods", ".gradle", ".npm", ".cargo", "pip",
+        "dist", "vendor", ".next", "src", "data", "Database", "Backups", "Backup", "MobileSync",
+        "Docker", ".docker", "vm_bundles", "VMs", "models", "blobs", "snapshots", "Ollama", ".ollama",
+        "huggingface", "Claude", "Chrome", "Firefox", "Safari", "Profiles", "Local Storage", "IndexedDB"
+    ]
+
     private func redactSegment(_ segment: String) -> (String, Bool) {
         if segment.isEmpty || segment == "~" { return (segment, false) }
 
@@ -177,6 +198,7 @@ public struct PrivacySanitizer: Sendable {
             }
         }
 
-        return (segment, false)
+        if Self.knownNames.contains(segment) { return (segment, false) }
+        return ("<REDACTED>", true)
     }
 }

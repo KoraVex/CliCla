@@ -5,64 +5,135 @@ import CliClaCore
 struct FindingsListView: View {
     @Bindable var vm: CleanerViewModel
     let risk: RiskLevel
+    @State private var trashOnly = false
     @State private var searchText: String = ""
 
     private func t(_ ru: String, _ en: String) -> String {
         L10n.t(ru, en, lang: vm.language)
     }
 
+    private var accentColor: Color {
+        switch risk {
+        case .safe: return NeoTheme.phosphor
+        case .review: return NeoTheme.amber
+        case .personal: return NeoTheme.slate
+        }
+    }
+
+    private var glyph: NeoGlyph {
+        switch risk {
+        case .safe: return .shieldCheck
+        case .review: return .warning
+        case .personal: return .lock
+        }
+    }
+
+    private var subtitle: String {
+        switch risk {
+        case .safe:
+            return t("Кэши, логи и временные файлы — часть удаляется безвозвратно.", "Caches, logs, and temporary files — some are permanently deleted.")
+        case .review:
+            return t("Проверьте перед очисткой. Все AI-вердикты ограничены этим уровнем.", "Review before cleaning. All AI verdicts are capped at this level.")
+        case .personal:
+            return t("Личные папки и dirty .git-репозитории — защищены от удаления.", "Personal folders and dirty .git repositories — protected.")
+        }
+    }
+
     var body: some View {
         let allItems = vm.findings(for: risk)
-        let items = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let matching = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? allItems
             : allItems.filter {
                 $0.displayName.localizedCaseInsensitiveContains(searchText)
                 || $0.path.localizedCaseInsensitiveContains(searchText)
                 || $0.category.localizedCaseInsensitiveContains(searchText)
             }
+        let items = trashOnly && risk != .personal ? matching.filter { $0.action == .moveToTrash && !$0.isBlockedBySafety } : matching
+        let visible = Set(items.map(\.id))
+        let hidden = vm.selectedFindings.filter { !visible.contains($0.id) }.count
+        let totalBytes = items.reduce(Int64(0)) { $0 + $1.estimatedBytes }
+
         VStack(spacing: 0) {
-            if items.isEmpty {
-                ContentUnavailableView(
-                    t("Ничего не найдено", "Nothing Found"),
-                    systemImage: "checkmark.circle",
-                    description: Text(t(
-                        "В категории «\(L10n.riskTitle(risk, lang: vm.language))» нет объектов.",
-                        "No items in \"\(L10n.riskTitle(risk, lang: vm.language))\"."
-                    ))
-                )
-            } else {
-                List {
-                    ForEach(items) { item in
-                        FindingRow(
-                            item: item,
-                            language: vm.language,
-                            onToggle: { vm.toggleSelection(id: item.id) },
-                            onIgnore: { vm.ignoreFinding(path: item.path) }
-                        )
+            NeoPageHeader(
+                glyph: glyph,
+                title: L10n.riskTitle(risk, lang: vm.language),
+                subtitle: subtitle,
+                metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes, approximate: true))",
+                accent: accentColor
+            ) {
+                if risk == .safe && !items.isEmpty {
+                    NeoButton(title: t("Выбрать видимые", "Select visible"), variant: .secondary, compact: true) {
+                        vm.selectAllSafe(visible: visible)
                     }
                 }
-                .listStyle(.inset)
-            }
-        }
-        .searchable(text: $searchText, prompt: t("Фильтр по пути или названию...", "Filter by path or name..."))
-        .navigationTitle(L10n.riskTitle(risk, lang: vm.language))
-        .toolbar {
-            if risk == .safe {
-                ToolbarItem {
-                    Button(t("Выбрать все A", "Select All Safe")) { vm.selectAllSafe() }
+                if !vm.selectedFindings.isEmpty {
+                    NeoButton(title: t("Снять выбор", "Clear"), variant: .secondary, compact: true) {
+                        vm.clearSelections()
+                    }
                 }
             }
-            ToolbarItem {
-                Button(t("Снять выбор", "Clear Selection")) { vm.clearSelections() }
+
+            if !allItems.isEmpty {
+                HStack {
+                    if risk != .personal {
+                        NeoModes(labels: [t("Все", "All"), t("Только в Корзину", "Trash only")], second: $trashOnly)
+                    }
+                    NeoSearchField(
+                        text: $searchText,
+                        placeholder: t("Фильтр по пути, категории или названию...", "Filter by path, category, or name...")
+                    )
+                    .frame(maxWidth: 420)
+                    Spacer()
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 4)
+            }
+
+            if hidden > 0 {
+                Text(t("Вне списка выбрано ещё \(hidden). Подтверждение включает весь выбор.", "Also selected outside this list: \(hidden). Confirmation includes all selections."))
+                    .font(NeoTheme.micro(11)).foregroundStyle(NeoTheme.amber)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18)
+            }
+            if items.isEmpty {
+                NeoEmptyState(
+                    glyph: glyph,
+                    title: vm.report == nil ? t("Сначала проверьте диск", "Scan your disk first") : t("Объектов нет", "No Items Here"),
+                    description: vm.report == nil ? t("Результаты появятся здесь после проверки.", "Results will appear here after scanning.") : t(
+                        "В категории «\(L10n.riskTitle(risk, lang: vm.language))» ничего не найдено.",
+                        "Nothing found in \"\(L10n.riskTitle(risk, lang: vm.language))\"."
+                    ),
+                    actionTitle: vm.report == nil ? t("СКАНИРОВАТЬ ДИСК", "SCAN DISK") : nil,
+                    actionDisabled: vm.isScanning || vm.isCleaning,
+                    action: vm.report == nil ? { Task { await vm.runScan() } } : nil
+                )
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(items) { item in
+                            FindingNeoRow(
+                                item: item,
+                                accent: accentColor,
+                                language: vm.language,
+                                onToggle: { vm.toggleSelection(id: item.id) },
+                                onExplain: { vm.explainFile(item.path, finding: item) },
+                                onIgnore: { vm.ignoreFinding(path: item.path) }
+                            )
+                        }
+                    }
+                    .padding(18)
+                }
             }
         }
     }
 }
 
-private struct FindingRow: View {
+private struct FindingNeoRow: View {
     let item: Finding
+    let accent: Color
     let language: AppLanguage
     let onToggle: () -> Void
+    let onExplain: () -> Void
     let onIgnore: () -> Void
 
     private func t(_ ru: String, _ en: String) -> String {
@@ -70,86 +141,75 @@ private struct FindingRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Button(action: onToggle) {
-                Image(systemName: item.isSelected ? "checkmark.square.fill" : "square")
-                    .font(.title3)
-                    .foregroundStyle(item.isBlockedBySafety ? .gray : (item.isSelected ? Color.accentColor : .secondary))
-            }
-            .buttonStyle(.plain)
-            .disabled(item.isBlockedBySafety)
-            .padding(.top, 2)
+        NeoRowCard(accentBar: item.isBlockedBySafety ? NeoTheme.crimson : accent, isSelected: item.isSelected) {
+            HStack(alignment: .top, spacing: 12) {
+                NeoCheckbox(
+                    label: item.displayName,
+                    isChecked: item.isSelected,
+                    disabled: item.isBlockedBySafety,
+                    action: onToggle
+                )
+                .padding(.top, 2)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(item.displayName)
-                        .font(.headline)
-                    if item.source == .aiEstimate {
-                        Text(t("AI-оценка", "AI Estimate"))
-                            .font(.caption2.bold())
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.indigo.opacity(0.18), in: Capsule())
-                            .foregroundStyle(.indigo)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(item.displayName)
+                            .font(NeoTheme.heading(13))
+                            .foregroundStyle(NeoTheme.ink)
+                        if item.source == .aiEstimate {
+                            NeoTag(text: t("AI-ОЦЕНКА", "AI ESTIMATE"), color: NeoTheme.teal)
+                        }
+                        if item.isBlockedBySafety {
+                            NeoTag(text: t("ЗАБЛОКИРОВАНО", "BLOCKED"), color: NeoTheme.crimson, inverted: true)
+                        }
                     }
-                    if item.isBlockedBySafety {
-                        Text(t("Заблокировано", "Blocked"))
-                            .font(.caption2.bold())
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.red.opacity(0.18), in: Capsule())
-                            .foregroundStyle(.red)
+
+                    Text(item.path)
+                        .font(NeoTheme.micro(11))
+                        .foregroundStyle(NeoTheme.inkMuted)
+                        .lineLimit(1)
+                        .textSelection(.enabled)
+
+                    Text(item.explanation)
+                        .font(NeoTheme.body(11.5, weight: .regular))
+                        .foregroundStyle(NeoTheme.ink)
+
+                    Text("\(t("ПОСЛЕДСТВИЯ", "IMPACT")): \(item.consequence)")
+                        .font(NeoTheme.micro(10.5))
+                        .foregroundStyle(NeoTheme.inkMuted)
+
+                    ForEach(item.warnings, id: \.self) { w in
+                        HStack(spacing: 5) {
+                            NeoIcon(glyph: .warning, size: 11, color: NeoTheme.amber)
+                            Text(w)
+                                .font(NeoTheme.micro(10.5))
+                                .foregroundStyle(NeoTheme.amber)
+                        }
                     }
                 }
 
-                Text(item.path)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                Spacer(minLength: 12)
 
-                Text(item.explanation)
-                    .font(.subheadline)
-                Text("\(t("Последствия", "Consequence")): \(item.consequence)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                ForEach(item.warnings, id: \.self) { w in
-                    Label(w, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-            }
-
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(ByteFormat.string(item.estimatedBytes, approximate: item.isApproximateSize))
-                    .font(.headline.monospacedDigit())
-                Text(item.action.displayName)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing)
-                HStack(spacing: 8) {
-                    Button {
-                        onIgnore()
-                    } label: {
-                        Label(t("Игнор", "Ignore"), systemImage: "eye.slash")
-                            .font(.caption2)
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text(ByteFormat.string(item.estimatedBytes, approximate: item.isApproximateSize))
+                        .font(NeoTheme.heading(14).monospacedDigit())
+                        .foregroundStyle(NeoTheme.ink)
+                    Text(L10n.actionName(item.action, lang: language))
+                        .font(NeoTheme.micro(10))
+                        .foregroundStyle(NeoTheme.inkMuted)
+                        .multilineTextAlignment(.trailing)
+                    HStack(spacing: 6) {
+                        InsightButton(language: language, action: onExplain)
+                        NeoButton(title: "", icon: .eyeSlash, variant: .secondary, compact: true, action: onIgnore)
+                            .help(t("Добавить в список исключений", "Add to Ignore List"))
+                        NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
+                        }
+                        .help(t("Показать в Finder", "Reveal in Finder"))
                     }
-                    .buttonStyle(.borderless)
-                    .help(t("Добавить в список исключений", "Add to Ignore List"))
-
-                    Button {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
-                    } label: {
-                        Label("Finder", systemImage: "folder")
-                            .font(.caption2)
-                    }
-                    .buttonStyle(.borderless)
                 }
             }
         }
-        .padding(.vertical, 6)
     }
 }
 
@@ -161,90 +221,115 @@ struct GrayZoneView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Нераспознанные крупные папки (≥ 50 МБ)", "Unclassified Large Folders (≥ 50 MB)"))
-                        .font(.headline)
-                    Text(t(
-                        "AI-вердикты всегда ограничены Группой B (никогда не отмечаются автоматически).",
-                        "AI verdicts are always capped at Group B (never auto-selected)."
-                    ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    vm.showPayloadInspector = true
-                } label: {
-                    Label("Payload Inspector", systemImage: "eye")
-                }
-                .buttonStyle(.bordered)
+        let nodes = (vm.report?.grayZoneNodes ?? []).filter { node in
+            !IgnoreListStore().isIgnored(node.path, ignoredPaths: vm.ignoredPaths)
+        }
+        let verdicts = Dictionary(vm.findings.filter { $0.source == .aiEstimate }.map { ($0.path, $0) },
+                                  uniquingKeysWith: { first, _ in first })
+        let submitted = Set(vm.currentPayload?.originalPathById.values.map { $0 } ?? [])
+        let totalBytes = nodes.reduce(Int64(0)) { $0 + $1.allocatedBytes }
 
-                Button {
-                    Task { await vm.runAIOnGrayZone() }
-                } label: {
-                    Label(
-                        vm.isAnalyzingAI ? t("Анализирую...", "Analyzing...") : t("Запустить AI-триаж", "Run AI Triage"),
-                        systemImage: "sparkles"
-                    )
+        VStack(spacing: 0) {
+            NeoPageHeader(
+                glyph: .folderQuestion,
+                title: t("Серая зона", "Gray Zone"),
+                subtitle: t(
+                    "Нераспознанные папки ≥ 50 МБ. AI-вердикты ограничены Группой B и никогда не отмечаются автоматически.",
+                    "Unclassified folders ≥ 50 MB. AI verdicts are capped at Group B and never auto-selected."
+                ),
+                metric: nodes.isEmpty ? nil : "\(nodes.count) · \(ByteFormat.string(totalBytes))",
+                accent: NeoTheme.cobalt
+            ) {
+                NeoButton(title: t("JSON-БУФЕР", "PAYLOAD"), icon: .eye, variant: .secondary, compact: true) {
+                    vm.showPayloadInspector = true
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(vm.isAnalyzingAI || vm.report == nil || !vm.aiConfig.isEnabled)
+                NeoButton(
+                    title: vm.isAnalyzingAI ? t("АНАЛИЗ...", "ANALYZING...") : t("AI-ТРИАЖ", "AI TRIAGE"),
+                    icon: .chip,
+                    variant: .primary,
+                    compact: true,
+                    disabled: vm.isAnalyzingAI || vm.isScanning || vm.checkingAI || vm.isCleaning || vm.currentPayload?.items.isEmpty != false || !vm.aiConfig.isEnabled
+                ) {
+                    Task { await vm.runAIOnGrayZone() }
+                }
             }
-            .padding([.horizontal, .top], 16)
 
             if !vm.aiConfig.isEnabled {
-                Text(t(
-                    "AI-анализ выключен. Включите его в разделе «Настройки» (BYOK или локальный Ollama/LM Studio).",
-                    "AI triage is disabled. Enable it in Settings (BYOK or local Ollama/LM Studio)."
-                ))
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 16)
-            }
-
-            if let err = vm.errorBanner {
-                Text(err)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 16)
-            }
-
-            if let nodes = vm.report?.grayZoneNodes, !nodes.isEmpty {
-                List(nodes) { node in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(node.name).font(.headline)
-                            Text(node.path)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                        Spacer()
-                        Text(ByteFormat.string(node.allocatedBytes, approximate: node.hasHardlinksDeduplicated))
-                            .font(.headline.monospacedDigit())
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: node.path)])
-                        } label: {
-                            Image(systemName: "folder")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .listStyle(.inset)
-            } else {
-                ContentUnavailableView(
-                    t("Серая зона пуста", "Gray Zone Is Empty"),
-                    systemImage: "sparkles",
-                    description: Text(t(
-                        "Запустите сканирование диска, чтобы увидеть нераспознанные крупные папки.",
-                        "Run a disk scan to see unclassified large folders."
+                HStack(spacing: 10) {
+                    NeoIcon(glyph: .warning, size: 14, color: NeoTheme.amber)
+                    Text(t(
+                        "AI-триаж выключен. Включите его в Настройках (BYOK или локальный Ollama/LM Studio).",
+                        "AI triage is disabled. Enable it in Settings (BYOK or local Ollama/LM Studio)."
                     ))
+                    .font(NeoTheme.body(11.5, weight: .regular))
+                    .foregroundStyle(NeoTheme.ink)
+                    Spacer()
+                    NeoButton(title: t("Настройки", "Settings"), variant: .secondary, compact: true) {
+                        vm.settingsPage = .ai
+                        vm.selectedSection = .settings
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(NeoTheme.amber.opacity(0.12))
+                .overlay(Rectangle().strokeBorder(NeoTheme.amber, lineWidth: 1.5))
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
+            }
+
+            if !nodes.isEmpty {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(nodes) { node in
+                            NeoRowCard(accentBar: NeoTheme.cobalt) {
+                                HStack(spacing: 12) {
+                                    NeoIcon(glyph: .folder, size: 16, color: NeoTheme.cobalt)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(node.name)
+                                            .font(NeoTheme.heading(13))
+                                            .foregroundStyle(NeoTheme.ink)
+                                        Text(node.path)
+                                            .font(NeoTheme.micro(11))
+                                            .foregroundStyle(NeoTheme.inkMuted)
+                                            .lineLimit(1)
+                                            .textSelection(.enabled)
+                                        if let verdict = verdicts[node.path] {
+                                            Text("[\(verdict.risk.rawValue)] \(verdict.category) · \(verdict.explanation)")
+                                                .font(NeoTheme.body(12))
+                                            Text(verdict.consequence)
+                                                .font(NeoTheme.micro(11))
+                                                .foregroundStyle(NeoTheme.inkMuted)
+                                        } else if !submitted.contains(node.path) {
+                                            Text(t("Вне пакета AI", "Outside AI batch")).font(NeoTheme.micro(11))
+                                        }
+                                    }
+                                    Spacer()
+                                    Text(ByteFormat.string(node.allocatedBytes, approximate: node.hasHardlinksDeduplicated))
+                                        .font(NeoTheme.heading(13.5).monospacedDigit())
+                                        .foregroundStyle(NeoTheme.ink)
+                                    NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: node.path)])
+                                    }
+                                    .help(t("Показать в Finder", "Reveal in Finder"))
+                                }
+                            }
+                        }
+                    }
+                    .padding(18)
+                }
+            } else {
+                NeoEmptyState(
+                    glyph: .folderQuestion,
+                    title: t("Серая зона пуста", "Gray Zone Is Empty"),
+                    description: vm.report != nil ? t("Нераспознанных папок не найдено.", "No unclassified folders were found.") : t(
+                        "Запустите аудит диска, чтобы увидеть нераспознанные крупные папки.",
+                        "Run a disk audit to list unclassified large folders."
+                    ),
+                    actionTitle: vm.report == nil ? t("СКАНИРОВАТЬ ДИСК", "SCAN DISK") : nil,
+                    actionDisabled: vm.isScanning || vm.isCleaning,
+                    action: vm.report == nil ? { Task { await vm.runScan() } } : nil
                 )
             }
         }
-        .navigationTitle(t("Серая зона", "Gray Zone"))
     }
 }

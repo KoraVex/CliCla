@@ -4,15 +4,15 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-"$ROOT_DIR/scripts/build-app.sh"
-
 VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
-STAGE_DIR="$ROOT_DIR/build/dmg-stage"
 DMG_PATH="$ROOT_DIR/build/CliCla-${VERSION}.dmg"
 
-rm -rf "$STAGE_DIR" "$DMG_PATH"
-mkdir -p "$STAGE_DIR"
-cp -R "$ROOT_DIR/build/CliCla.app" "$STAGE_DIR/CliCla.app"
+mkdir -p "$ROOT_DIR/build"
+# Keep packaging copies out of Spotlight and remove them even on failure.
+STAGE_DIR="$(mktemp -d /tmp/clicla-dmg.XXXXXX)"
+trap 'rm -rf "$STAGE_DIR"' EXIT
+"$ROOT_DIR/scripts/build-app.sh" "$STAGE_DIR/CliCla.app"
+codesign --verify --deep --strict "$STAGE_DIR/CliCla.app"
 ln -s /Applications "$STAGE_DIR/Applications"
 
 echo "Creating $DMG_PATH ..."
@@ -23,5 +23,4 @@ hdiutil create \
   -format UDZO \
   "$DMG_PATH"
 
-rm -rf "$STAGE_DIR"
 echo "Done! Distributable DMG ready at: $DMG_PATH"

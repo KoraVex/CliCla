@@ -15,12 +15,15 @@ cd "$ROOT_DIR"
 : "${DEVELOPER_ID_IDENTITY:?Set DEVELOPER_ID_IDENTITY (e.g. 'Developer ID Application: Name (TEAMID)')}"
 : "${NOTARY_KEYCHAIN_PROFILE:?Set NOTARY_KEYCHAIN_PROFILE (created with xcrun notarytool store-credentials)}"
 
-VERSION="${CLICLA_VERSION:-1.3.0}"
-APP_DIR="$ROOT_DIR/build/CliCla.app"
+VERSION="$(tr -d '[:space:]' < VERSION)"
+mkdir -p build
+STAGE_DIR="$(mktemp -d /tmp/clicla-notary.XXXXXX)"
+trap 'rm -rf "$STAGE_DIR"' EXIT
+APP_DIR="$STAGE_DIR/CliCla.app"
 DMG_PATH="$ROOT_DIR/build/CliCla-${VERSION}.dmg"
 
 echo "1/5 Building release CliCla.app..."
-"$ROOT_DIR/scripts/build-app.sh"
+"$ROOT_DIR/scripts/build-app.sh" "$APP_DIR"
 
 echo "2/5 Signing CliCla.app with Hardened Runtime..."
 codesign --force --deep --options runtime --timestamp \
@@ -29,10 +32,6 @@ codesign --force --deep --options runtime --timestamp \
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 
 echo "3/5 Creating signed DMG..."
-STAGE_DIR="$ROOT_DIR/build/dmg-stage"
-rm -rf "$STAGE_DIR" "$DMG_PATH"
-mkdir -p "$STAGE_DIR"
-cp -R "$APP_DIR" "$STAGE_DIR/CliCla.app"
 ln -s /Applications "$STAGE_DIR/Applications"
 hdiutil create -volname "CliCla ${VERSION}" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG_PATH"
 rm -rf "$STAGE_DIR"

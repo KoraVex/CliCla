@@ -17,11 +17,17 @@ INSTALLED_HASH_FILE="${TARGET_APP}/Contents/Resources/app.sha256"
 DO_PULL=1
 FORCE_APP=0
 CHECK_ONLY=0
+DEVELOPMENT_SIGNING=0
 FROM_APP_PID=""
 RELAUNCH=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --development-signing)
+            DEVELOPMENT_SIGNING=1
+            FORCE_APP=1
+            shift
+            ;;
         --check)
             CHECK_ONLY=1
             shift
@@ -150,7 +156,22 @@ CURRENT_APP_HASH="$(compute_app_hash)"
 INSTALLED_APP_HASH="$(read_trimmed_file "${INSTALLED_HASH_FILE}")"
 
 NEEDS_APP_UPDATE=0
-if [[ "${FORCE_APP}" -eq 1 || ! -d "${TARGET_APP}" || -z "${INSTALLED_APP_HASH}" || "${CURRENT_APP_HASH}" != "${INSTALLED_APP_HASH}" ]]; then
+# A newer GitHub installation must survive local rebuilds, including --force.
+if [[ -n "$INSTALLED_VERSION" ]] && awk -v localVer="$WORKSPACE_VERSION" -v installed="$INSTALLED_VERSION" '
+    BEGIN {
+        split(localVer, a, /[.]/)
+        split(installed, b, /[.]/)
+        for (i = 1; i <= 3; i++) {
+            if (a[i]+0 < b[i]+0) exit 0
+            if (a[i]+0 > b[i]+0) exit 1
+        }
+        exit 1
+    }'; then
+    if [[ "$CHECK_ONLY" -eq 0 ]]; then
+        echo "Refusing downgrade: installed $INSTALLED_VERSION, workspace $WORKSPACE_VERSION" >&2
+        exit 1
+    fi
+elif [[ "${FORCE_APP}" -eq 1 || ! -d "${TARGET_APP}" || -z "${INSTALLED_APP_HASH}" || "${CURRENT_APP_HASH}" != "${INSTALLED_APP_HASH}" ]]; then
     NEEDS_APP_UPDATE=1
 fi
 
@@ -199,7 +220,40 @@ cleanup() {
 trap cleanup EXIT
 
 echo "==> [2.5/3] Building ${APP_BUNDLE_NAME} v${WORKSPACE_VERSION} as user $(id -un)..."
+# Preserve the installed development identity, including in-app updates.
+unset CLICLA_LOCAL_IDENTITY
+previous_requirement=""
+if [[ -d "$TARGET_APP" ]]; then
+    existing="$(/usr/bin/codesign -dv --verbose=4 "$TARGET_APP" 2>&1 || true)"
+    if grep -q '^Authority=Apple Development:' <<< "$existing"; then
+        /usr/bin/codesign --verify --deep --strict "$TARGET_APP"
+        /usr/bin/codesign -d --extract-certificates="$STAGING_ROOT/leaf" "$TARGET_APP" 2>/dev/null
+        CLICLA_LOCAL_IDENTITY="$(shasum -a 1 "$STAGING_ROOT/leaf0" | awk '{print toupper($1)}')"
+        previous_requirement="$(/usr/bin/codesign -d -r- "$TARGET_APP" 2>&1 | sed -n 's/^designated => //p')"
+        [[ -n "$previous_requirement" && -n "$CLICLA_LOCAL_IDENTITY" ]] || exit 1
+    elif ! grep -q '^Signature=adhoc$' <<< "$existing"; then
+        echo "Existing app uses a different signing identity. Keep its signed update channel." >&2
+        exit 1
+    fi
+fi
+if [[ "$DEVELOPMENT_SIGNING" == 1 || -n "${CLICLA_LOCAL_IDENTITY:-}" ]]; then
+    identities="$(/usr/bin/security find-identity -v -p codesigning | awk '/"Apple Development:/ {print toupper($2)}')"
+    if [[ -z "${CLICLA_LOCAL_IDENTITY:-}" ]]; then CLICLA_LOCAL_IDENTITY="$identities"; fi
+    if [[ ! "$CLICLA_LOCAL_IDENTITY" =~ ^[0-9A-F]{40}$ ]] || ! grep -Fxq "$CLICLA_LOCAL_IDENTITY" <<< "$identities"; then
+        echo "A unique valid Apple Development signing identity is required. Existing installation preserved." >&2
+        exit 1
+    fi
+    export CLICLA_LOCAL_IDENTITY
+fi
 "${SCRIPT_DIR}/scripts/build-app.sh" "${STAGED_APP}"
+if [[ -n "${CLICLA_LOCAL_IDENTITY:-}" ]]; then
+    /usr/bin/codesign -d --extract-certificates="$STAGING_ROOT/next" "$STAGED_APP" 2>/dev/null
+    [[ "$(shasum -a 1 "$STAGING_ROOT/next0" | awk '{print toupper($1)}')" == "$CLICLA_LOCAL_IDENTITY" ]] || exit 1
+    /usr/bin/codesign --verify --strict -R='identifier "com.clicla.app" and anchor apple generic' "$STAGED_APP"
+    if [[ -n "$previous_requirement" ]]; then
+        /usr/bin/codesign --verify --strict -R="$previous_requirement" "$STAGED_APP"
+    fi
+fi
 
 echo "==> [3/3] Installing ${APP_BUNDLE_NAME} atomically into ${TARGET_APP}..."
 if [[ -n "${FROM_APP_PID}" ]]; then

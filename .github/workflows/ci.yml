@@ -16,7 +16,7 @@ jobs:
 
       - name: Shell syntax check
         run: |
-          bash -n update.sh scripts/build-app.sh scripts/build-dmg.sh scripts/sign-and-notarize.sh scripts/install-app.sh scripts/generate-release-signing-key.sh
+          for script in update.sh scripts/*.sh; do bash -n "$script"; done
 
       - name: Project docs limits & hygiene check
         run: |
@@ -24,6 +24,12 @@ jobs:
           test "$(wc -l < AGENTS.md)" -le 150
           test "$(wc -l < README.md)" -le 300
           ! grep -E '^@[A-Za-z0-9_./-]+' CLAUDE.md AGENTS.md
+
+      - name: Prevent duplicate app bundles
+        run: bash scripts/test-build-output.sh
+
+      - name: Prevent local downgrades
+        run: bash scripts/test-update-version.sh
 
       - name: Run Swift unit & contract tests
         run: swift test

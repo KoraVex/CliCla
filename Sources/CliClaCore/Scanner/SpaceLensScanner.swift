@@ -2,6 +2,7 @@ import Foundation
 
 public struct SpaceLensEntry: Identifiable, Sendable, Hashable {
     public var id: String { path }
+    public let scannedIdentity: FileIdentity?
     public let path: String
     public let name: String
     public let allocatedBytes: Int64
@@ -17,6 +18,7 @@ public struct SpaceLensEntry: Identifiable, Sendable, Hashable {
         isDirectory: Bool,
         shareOfParent: Double
     ) {
+        self.scannedIdentity = FileIdentity(path: path)
         self.path = path
         self.name = name
         self.allocatedBytes = allocatedBytes
@@ -64,6 +66,6 @@ public final class SpaceLensScanner: Sendable {
             consequence: "Будет перенесено в Корзину (можно восстановить).",
             action: .moveToTrash,
             isSelected: false
-        )
+        ).matchingSnapshot(entry.scannedIdentity)
     }
 }

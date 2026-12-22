@@ -96,6 +96,10 @@ public struct ScannedNode: Codable, Sendable, Identifiable, Equatable {
     public let isDirectory: Bool
     public let lastModified: Date
     public let topChildrenNames: [String]
+    public let containsRepository: Bool
+    public let containsPrivateState: Bool
+    public let inaccessibleCount: Int
+    public let scannedIdentity: FileIdentity?
     public let hasHardlinksDeduplicated: Bool
 
     public init(
@@ -107,7 +111,10 @@ public struct ScannedNode: Codable, Sendable, Identifiable, Equatable {
         isDirectory: Bool,
         lastModified: Date,
         topChildrenNames: [String] = [],
-        hasHardlinksDeduplicated: Bool = false
+        hasHardlinksDeduplicated: Bool = false,
+        containsRepository: Bool = false,
+        containsPrivateState: Bool = false,
+        inaccessibleCount: Int = 0
     ) {
         self.path = path
         self.name = name
@@ -117,6 +124,10 @@ public struct ScannedNode: Codable, Sendable, Identifiable, Equatable {
         self.isDirectory = isDirectory
         self.lastModified = lastModified
         self.topChildrenNames = topChildrenNames
+        self.containsRepository = containsRepository
+        self.containsPrivateState = containsPrivateState
+        self.inaccessibleCount = inaccessibleCount
+        self.scannedIdentity = FileIdentity(path: path)
         self.hasHardlinksDeduplicated = hasHardlinksDeduplicated
     }
 }
@@ -160,9 +171,11 @@ public struct Finding: Codable, Sendable, Identifiable, Equatable {
     public let explanation: String
     public let consequence: String
     public let action: ActionKind
-    public let context: EnrichmentContext
+    public var context: EnrichmentContext
     public var warnings: [String]
     public var isSelected: Bool
+    public let scannedIdentity: FileIdentity?
+    var previewDigest: String?
     public var isBlockedBySafety: Bool
 
     public init(
@@ -196,6 +209,7 @@ public struct Finding: Codable, Sendable, Identifiable, Equatable {
         self.context = context
         self.warnings = warnings
         self.isSelected = isSelected
+        self.scannedIdentity = FileIdentity(path: path)
         self.isBlockedBySafety = isBlockedBySafety
     }
 }
@@ -205,8 +219,10 @@ public struct ScanReport: Codable, Sendable {
     public let durationSeconds: Double
     public let metrics: DiskMetrics
     public let findings: [Finding]
+    public let grayContexts: [String: EnrichmentContext]?
     public let grayZoneNodes: [ScannedNode]
     public let fullDiskAccessGranted: Bool
+    public let inaccessibleCount: Int?
     public let totalScannedFiles: Int
 
     public init(
@@ -215,30 +231,38 @@ public struct ScanReport: Codable, Sendable {
         metrics: DiskMetrics,
         findings: [Finding],
         grayZoneNodes: [ScannedNode],
+        grayContexts: [String: EnrichmentContext]? = nil,
         fullDiskAccessGranted: Bool,
-        totalScannedFiles: Int
+        totalScannedFiles: Int,
+        inaccessibleCount: Int = 0
     ) {
         self.timestamp = timestamp
         self.durationSeconds = durationSeconds
         self.metrics = metrics
         self.findings = findings
+        self.grayContexts = grayContexts
         self.grayZoneNodes = grayZoneNodes
         self.fullDiskAccessGranted = fullDiskAccessGranted
+        self.inaccessibleCount = inaccessibleCount
         self.totalScannedFiles = totalScannedFiles
     }
 
     public var totalReclaimableBytes: Int64 {
         findings.filter { !$0.isBlockedBySafety && $0.risk != .personal }
-            .reduce(0) { $0 + $1.estimatedBytes }
+            .estimatedFootprint
     }
 
     public var safeReclaimableBytes: Int64 {
         findings.filter { !$0.isBlockedBySafety && $0.risk == .safe }
-            .reduce(0) { $0 + $1.estimatedBytes }
+            .estimatedFootprint
     }
 }
 
 public struct CleanupItemResult: Codable, Sendable, Identifiable {
+    public internal(set) var receipt: TrashReceipt?
+    private enum CodingKeys: String, CodingKey {
+        case findingId, path, action, dryRun, succeeded, estimatedBytes, observedDelta, message
+    }
     public var id: String { findingId }
     public let findingId: String
     public let path: String
@@ -246,6 +270,7 @@ public struct CleanupItemResult: Codable, Sendable, Identifiable {
     public let dryRun: Bool
     public let succeeded: Bool
     public let estimatedBytes: Int64
+    public let observedDelta: Int64?
     public let message: String
 
     public init(
@@ -255,7 +280,8 @@ public struct CleanupItemResult: Codable, Sendable, Identifiable {
         dryRun: Bool,
         succeeded: Bool,
         estimatedBytes: Int64,
-        message: String
+        message: String,
+        observedDelta: Int64? = nil
     ) {
         self.findingId = findingId
         self.path = path
@@ -263,6 +289,7 @@ public struct CleanupItemResult: Codable, Sendable, Identifiable {
         self.dryRun = dryRun
         self.succeeded = succeeded
         self.estimatedBytes = estimatedBytes
+        self.observedDelta = observedDelta
         self.message = message
     }
 }
@@ -277,6 +304,7 @@ public struct AuditEntry: Codable, Sendable, Identifiable {
     public let source: ClassificationSource
     public let estimatedBytes: Int64
     public let succeeded: Bool
+    public let observedDelta: Int64?
     public let message: String
 
     public init(
@@ -289,7 +317,8 @@ public struct AuditEntry: Codable, Sendable, Identifiable {
         source: ClassificationSource,
         estimatedBytes: Int64,
         succeeded: Bool,
-        message: String
+        message: String,
+        observedDelta: Int64? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -300,11 +329,32 @@ public struct AuditEntry: Codable, Sendable, Identifiable {
         self.source = source
         self.estimatedBytes = estimatedBytes
         self.succeeded = succeeded
+        self.observedDelta = observedDelta
         self.message = message
     }
 }
 
+public extension Array where Element == Finding {
+    /// Count a selected subtree once. Separate trees can still share APFS extents.
+    var estimatedFootprint: Int64 {
+        let sizes = Dictionary(map { ($0.path, $0.estimatedBytes) }, uniquingKeysWith: Swift.max)
+        return sizes.reduce(into: Int64(0)) { sum, pair in
+            var ancestor = (pair.key as NSString).deletingLastPathComponent
+            while !ancestor.isEmpty && ancestor != "/" {
+                if sizes[ancestor] != nil { return }
+                ancestor = (ancestor as NSString).deletingLastPathComponent
+            }
+            sum += pair.value
+        }
+    }
+}
+
 public enum ByteFormat {
+    public static func delta(_ bytes: Int64) -> String {
+        let sign = bytes < 0 ? "−" : bytes > 0 ? "+" : ""
+        return sign + string(Int64(clamping: bytes.magnitude))
+    }
+
     public static func string(_ bytes: Int64, approximate: Bool = false) -> String {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file

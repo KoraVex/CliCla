@@ -26,8 +26,7 @@ jobs:
 
       - name: Build CliCla.app & archive via ditto
         run: |
-          ./scripts/build-app.sh build/CliCla.app
-          ditto -c -k --sequesterRsrc --keepParent build/CliCla.app "build/CliCla-${CLICLA_VERSION}.zip"
+          ./scripts/build-app.sh
           (cd build && shasum -a 256 "CliCla-${CLICLA_VERSION}.zip" > "CliCla-${CLICLA_VERSION}.zip.sha256")
 
       - name: Sign release archive with Ed25519 (when key configured)

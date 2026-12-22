@@ -5,19 +5,24 @@ import Foundation
 /// and `InstalledAppsGraph`-verified leftovers. Everything large and unmatched
 /// flows into the "gray zone" for optional AI triage.
 public final class RulesEngine: Sendable {
+    private let includeCompiler: Bool
     public let rules: [CleanupRule]
     public let grayZoneThresholdBytes: Int64
 
     public init(
         rules: [CleanupRule] = DefaultRules.loadRules(),
+        includeCompiler: Bool = false,
         grayZoneThresholdBytes: Int64 = 50 * 1024 * 1024 // 50 MB
     ) {
+        self.includeCompiler = includeCompiler
         self.rules = rules
         self.grayZoneThresholdBytes = grayZoneThresholdBytes
     }
 
     public struct EvaluationOutput: Sendable {
         public let findings: [Finding]
+        var measuredFiles = 0
+        var readErrors = 0
         public let grayZoneNodes: [ScannedNode]
     }
 
@@ -26,9 +31,10 @@ public final class RulesEngine: Sendable {
         scanner: DiskScanner,
         enricher: ContextEnricher,
         openFiles: ContextEnricher.OpenFilesSnapshot,
-        appsGraph: InstalledAppsGraph
+        appsGraph: InstalledAppsGraph,
+        home: String = NSHomeDirectory(),
+        cachesOnly: Bool = false, cancellation: ScanCancellationToken? = nil
     ) -> EvaluationOutput {
-        let home = NSHomeDirectory()
         var findings: [Finding] = []
         var matchedPaths = Set<String>()
         let scannedByPath = Dictionary(scannedNodes.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
@@ -44,19 +50,53 @@ public final class RulesEngine: Sendable {
             }
         }
         let collectedHits = LockedRuleHits()
-        let immutableRules = rules
-        DispatchQueue.concurrentPerform(iterations: immutableRules.count) { idx in
-            let rule = immutableRules[idx]
-            let fullPath = (home as NSString).appendingPathComponent(rule.relativePath)
-            let node = scannedByPath[fullPath] ?? scanner.measurePath(fullPath)
-            guard let node, node.allocatedBytes >= rule.minBytes else { return }
+        let leaves = Set(CacheCatalog.rules.map(\.relativePath)).union([
+            ".npm/_npx", ".npm/_cacache", "Library/Caches/pip", "Library/Caches/uv",
+            "Library/Application Support/Claude/Cache.noindex", "Library/Caches/go-build"
+        ])
+        let paths = Set(rules.map(\.relativePath))
+        let media = CacheCatalog.telegramMedia(home: home)
+        let protectedPaths = Set(media.map(\.relativePath))
+        let discovered = (CacheCatalog.networkCaches(home: home) + GoBuildCache.discover(home: home)).filter { rule in
+            !paths.contains(rule.relativePath) && !paths.contains(where: {
+                rule.relativePath.hasPrefix($0 + "/") || $0.hasPrefix(rule.relativePath + "/")
+            })
+        } + media
+        let immutableRules = (cachesOnly ? rules.filter { leaves.contains($0.relativePath) } : rules)
+            .filter { !protectedPaths.contains($0.relativePath) } + discovered
+        let reserved = rules.filter { $0.risk == .personal }.map { $0.relativePath.lowercased() }
+        var targets = immutableRules.compactMap { rule -> (CleanupRule, String)? in
+            return (rule, (home as NSString).appendingPathComponent(rule.relativePath))
+        }
+        if (includeCompiler || cachesOnly), home == NSHomeDirectory(), let compiler = CacheCatalog.compilerCache() { targets.append(compiler) }
+        let jobs = targets
+        DispatchQueue.concurrentPerform(iterations: jobs.count) { idx in
+            let (rule, fullPath) = jobs[idx]
+            guard cancellation?.isCancelled != true else { return }
+            if cachesOnly || leaves.contains(rule.relativePath) {
+                guard CacheCatalog.isDirectory(fullPath) else { return }
+            }
+            if rule.id.hasPrefix("go.embedded.") && !GoBuildCache.valid(fullPath) { return }
+            let node = scannedByPath[fullPath] ?? scanner.measurePath(fullPath, token: cancellation)
+            guard let node else { return }
             collectedHits.append((rule, node))
         }
 
         for (rule, node) in collectedHits.items {
+            guard node.allocatedBytes >= rule.minBytes else { continue }
             matchedPaths.insert(node.path)
+            if cancellation?.isCancelled == true { break }
             let ctx = enricher.enrich(node: node, openFiles: openFiles)
-            let action: ActionKind = rule.preferDirectUnlink ? .directUnlink : .moveToTrash
+            let relative = rule.relativePath.lowercased()
+            let overlapsProtection = rule.risk != .personal && reserved.contains {
+                relative == $0 || relative.hasPrefix($0 + "/") || $0.hasPrefix(relative + "/")
+            }
+            let busyBrowser = rule.relativePath == CacheCatalog.safari &&
+                (!ctx.openByProcesses.isEmpty || !CacheCatalog.browserReady(node.path))
+            let protected = busyBrowser || overlapsProtection || node.containsPrivateState || node.containsRepository || node.inaccessibleCount > 0
+            let risk: RiskLevel = protected ? .personal :
+                (openFiles.openPaths.isEmpty ? max(rule.risk, .review) : rule.risk)
+            let action: ActionKind = rule.preferDirectUnlink && !cachesOnly && !leaves.contains(rule.relativePath) ? .directUnlink : .moveToTrash
             findings.append(
                 Finding(
                     path: node.path,
@@ -64,18 +104,24 @@ public final class RulesEngine: Sendable {
                     category: rule.category,
                     estimatedBytes: node.allocatedBytes,
                     isApproximateSize: node.hasHardlinksDeduplicated,
-                    risk: rule.risk,
+                    risk: risk,
                     source: .deterministicRule,
-                    explanation: rule.explanation,
+                    explanation: CacheCatalog.updateStatus(rule: rule, path: node.path) ?? rule.explanation,
                     consequence: rule.consequence,
                     action: action,
                     context: ctx,
-                    isSelected: rule.risk == .safe
-                )
+                    warnings: busyBrowser ? ["Safari запущен или формат кэша не подтверждён. Закройте браузер и повторите проверку."] : protected ? ["Найдены признаки личных данных, репозитория или неполного обхода."] : [],
+                    isSelected: risk == .safe
+                ).matchingSnapshot(node.scannedIdentity)
             )
         }
 
-        // 2. Scan ~/Downloads for old disk image installers (.dmg, .pkg, .iso, .apk)
+        if cachesOnly || cancellation?.isCancelled == true {
+            return EvaluationOutput(findings: findings, measuredFiles: collectedHits.items.reduce(0) { $0 + $1.1.fileCount },
+                readErrors: collectedHits.items.reduce(0) { $0 + $1.1.inaccessibleCount }, grayZoneNodes: [])
+        }
+
+        // 2. Review disk images in Downloads without assuming ownership or age (.dmg, .pkg, .iso, .apk)
         let downloadsPath = "\(home)/Downloads"
         let installerExts: Set<String> = ["dmg", "pkg", "iso", "apk"]
         if let items = try? FileManager.default.contentsOfDirectory(atPath: downloadsPath) {
@@ -84,8 +130,8 @@ public final class RulesEngine: Sendable {
                 guard installerExts.contains(ext) else { continue }
                 let fullPath = (downloadsPath as NSString).appendingPathComponent(item)
                 guard !matchedPaths.contains(fullPath),
-                      let node = scanner.measurePath(fullPath),
-                      node.allocatedBytes >= 5 * 1024 * 1024 else { continue }
+                      let node = scanner.measurePath(fullPath, token: cancellation),
+                      !node.isDirectory, node.allocatedBytes >= 5 * 1024 * 1024 else { continue }
                 matchedPaths.insert(fullPath)
                 let ctx = enricher.enrich(node: node, openFiles: openFiles)
                 findings.append(
@@ -94,14 +140,14 @@ public final class RulesEngine: Sendable {
                         displayName: item,
                         category: "Установщики в Загрузках",
                         estimatedBytes: node.allocatedBytes,
-                        risk: .safe,
+                        risk: .review,
                         source: .deterministicRule,
-                        explanation: "Скачанный установочный образ (.\(ext)) в папке Загрузки.",
-                        consequence: "Установленное приложение не пострадает; сам установщик уйдёт в Корзину.",
+                        explanation: "Возможный установщик или личный образ (.\(ext)) в папке Загрузки.",
+                        consequence: "Проверьте содержимое и наличие другой копии перед переносом в Корзину.",
                         action: .moveToTrash,
                         context: ctx,
-                        isSelected: true
-                    )
+                        isSelected: false
+                    ).matchingSnapshot(node.scannedIdentity)
                 )
             }
         }
@@ -125,12 +171,12 @@ public final class RulesEngine: Sendable {
                                 displayName: "Битый LaunchAgent: \(label)",
                                 category: "Остатки удалённых программ",
                                 estimatedBytes: 4096,
-                                risk: .safe,
+                                risk: .review,
                                 source: .leftoverGraph,
                                 explanation: "Фоновый агент ссылается на отсутствующий файл: \(prog).",
                                 consequence: "Агент будет корректно выгружен через `launchctl bootout` и перенесён в Корзину.",
                                 action: .launchdBootoutAndTrash(label: label, plistPath: fullPath),
-                                isSelected: true
+                                isSelected: false
                             )
                         )
                     }
@@ -156,35 +202,27 @@ public final class RulesEngine: Sendable {
             // Skip parent directories that already contain matched child rules to prevent double-counting
             if matchedPaths.contains(where: { $0.hasPrefix(node.path + "/") }) { continue }
 
-            // Check leftover in ~/Library/Application Support using InstalledAppsGraph
-            if node.path.hasPrefix(appSupportPrefix) && node.isDirectory {
-                if !appsGraph.isLikelyInstalled(folderName: node.name) && node.allocatedBytes >= 5 * 1024 * 1024 {
-                    let ctx = enricher.enrich(node: node, openFiles: openFiles)
-                    // Cap leftover graph matches at Risk B unless empty, so user always confirms!
-                    let risk: RiskLevel = ctx.isEmptyDirectory ? .safe : .review
-                    findings.append(
-                        Finding(
-                            path: node.path,
-                            displayName: "Возможный остаток: \(node.name)",
-                            category: "Остатки удалённых программ",
-                            estimatedBytes: node.allocatedBytes,
-                            isApproximateSize: node.hasHardlinksDeduplicated,
-                            risk: risk,
-                            source: .leftoverGraph,
-                            explanation: "Папка в Application Support не связана ни с одним найденным приложением, CLI-бинарником или Homebrew-пакетом.",
-                            consequence: "Будет перенесена в Корзину (можно восстановить).",
-                            action: .moveToTrash,
-                            context: ctx,
-                            isSelected: false
-                        )
-                    )
-                    matchedPaths.insert(node.path)
-                    continue
-                }
-            }
-
             // Personal user directories -> never auto-clean, never send to cloud AI
             if personalRoots.contains(where: { node.path == $0 || node.path.hasPrefix($0 + "/") }) {
+                continue
+            }
+
+            // Absence from the installed-app graph is never proof of disposal.
+            let unknownOwner = node.path.hasPrefix(appSupportPrefix)
+                && !appsGraph.isLikelyInstalled(folderName: node.name)
+            let sensitive = node.containsPrivateState || node.containsRepository || node.inaccessibleCount > 0
+            if node.isDirectory && ((unknownOwner && node.allocatedBytes >= 5 * 1024 * 1024)
+                || (sensitive && node.allocatedBytes >= grayZoneThresholdBytes)) {
+                let reason = sensitive
+                    ? "Обнаружены признаки локальных данных, репозитория или неполного обхода."
+                    : "Владелец данных Application Support не установлен. Папка может использоваться локальной службой."
+                findings.append(Finding(
+                    path: node.path, displayName: node.name, category: "Защищённые данные",
+                    estimatedBytes: node.allocatedBytes, isApproximateSize: node.hasHardlinksDeduplicated,
+                    risk: .personal, source: .deterministicRule, explanation: reason,
+                    consequence: "Сохранить. Удаление может привести к потере данных.",
+                    action: .moveToTrash, context: enricher.enrich(node: node, openFiles: openFiles),
+                    isBlockedBySafety: true))
                 continue
             }
 

@@ -34,175 +34,168 @@ struct ProjectArtifactsView: View {
         let totalBytes = items.reduce(Int64(0)) { $0 + $1.allocatedBytes }
 
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t("Сборочные артефакты проектов", "Project Build Artifacts"))
-                            .font(.headline)
-                        Text(t(
-                            "Находит node_modules, target, .venv, .build, Pods, .next и .turbo. Проекты с открытыми процессами помечаются отдельно.",
-                            "Finds node_modules, target, .venv, .build, Pods, .next, and .turbo. Projects with open processes are flagged."
-                        ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        Task { await vm.scanProjectArtifacts() }
-                    } label: {
-                        Label(
-                            vm.isScanningProjects ? t("Сканирую...", "Scanning...") : t("Сканировать проекты", "Scan Projects"),
-                            systemImage: "arrow.clockwise"
-                        )
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(vm.isScanningProjects)
+            NeoPageHeader(
+                glyph: .hammer,
+                title: t("Сборки проектов", "Project Builds"),
+                subtitle: t(
+                    "Находит node_modules, target, .venv, .build, Pods, .next и .turbo. Глубина 12, от 20 МиБ.",
+                    "Finds node_modules, target, .venv, .build, Pods, .next, and .turbo. Depth 12, ≥ 20 MiB."
+                ),
+                metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes))",
+                accent: NeoTheme.cobalt
+            ) {
+                NeoButton(
+                    title: vm.isScanningProjects ? t("СКАН...", "SCAN...") : t("Сканировать", "Scan"),
+                    icon: .refresh,
+                    variant: .primary,
+                    compact: true,
+                    disabled: vm.isScanningProjects
+                ) {
+                    Task { await vm.scanProjectArtifacts() }
                 }
+            }
 
-                HStack(spacing: 14) {
+            VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    NeoSearchField(text: $searchText, placeholder: t("Проект, путь или стек...", "Project, path, or stack..."))
+                        .frame(maxWidth: 280)
+
                     Picker(t("Неактивен", "Inactive"), selection: $minInactiveDays) {
                         Text(t("Любой срок", "Any age")).tag(0)
                         Text(t("≥ 14 дн.", "≥ 14d")).tag(14)
                         Text(t("≥ 30 дн.", "≥ 30d")).tag(30)
                         Text(t("≥ 90 дн.", "≥ 90d")).tag(90)
                     }
-                    .frame(maxWidth: 185)
+                    .frame(width: 205)
 
-                    Toggle(t("Скрыть активные проекты", "Hide active projects"), isOn: $hideActiveProjects)
+                    HStack(spacing: 7) {
+                        NeoToggle(label: t("Скрыть активные", "Hide active"), isOn: $hideActiveProjects, onColor: NeoTheme.cobalt, offColor: NeoTheme.slate)
+                        Text(t("Скрыть активные", "Hide active"))
+                            .font(NeoTheme.label(11))
+                            .foregroundStyle(NeoTheme.ink)
+                    }
 
                     Spacer()
-
-                    Text("\(items.count) • \(ByteFormat.string(totalBytes))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
                 }
 
                 if !selectedIDs.isEmpty {
-                    let selectedRecords = items.filter { selectedIDs.contains($0.id) }
+                    let selectedRecords = items.filter { !$0.isProtected && selectedIDs.contains($0.id) }
                     let selBytes = selectedRecords.reduce(Int64(0)) { $0 + $1.allocatedBytes }
                     HStack(spacing: 10) {
-                        Text(t(
-                            "Выбрано: \(selectedRecords.count) (\(ByteFormat.string(selBytes)))",
-                            "Selected: \(selectedRecords.count) (\(ByteFormat.string(selBytes)))"
-                        ))
-                        .font(.caption.bold())
+                        NeoTag(
+                            text: t("ВЫБРАНО: \(selectedRecords.count) · \(ByteFormat.string(selBytes))", "SELECTED: \(selectedRecords.count) · \(ByteFormat.string(selBytes))"),
+                            color: NeoTheme.cobalt,
+                            inverted: true
+                        )
                         Spacer()
-                        Button(t("Снять выбор", "Clear")) { selectedIDs.removeAll() }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        Button(role: .destructive) {
-                            if vm.isDryRun {
-                                Task {
-                                    await vm.trashProjectArtifacts(selectedRecords)
-                                    selectedIDs.removeAll()
-                                }
-                            } else {
-                                showConfirmBatchTrash = true
-                            }
-                        } label: {
-                            Label(
-                                vm.isDryRun ? "Dry-Run (\(selectedRecords.count))" : t("В Корзину (\(selectedRecords.count))", "Trash Selected (\(selectedRecords.count))"),
-                                systemImage: "trash"
-                            )
+                        NeoButton(title: t("СНЯТЬ", "CLEAR"), variant: .secondary, compact: true) {
+                            selectedIDs.removeAll()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(vm.isDryRun ? .blue : .red)
-                        .controlSize(.small)
-                        .disabled(vm.isCleaning)
+                        NeoButton(
+                            title: t("В КОРЗИНУ (\(selectedRecords.count))", "TRASH (\(selectedRecords.count))"),
+                            icon: .trash,
+                            variant: .danger,
+                            compact: true,
+                            disabled: vm.isCleaning
+                        ) {
+                            showConfirmBatchTrash = true
+                        }
                     }
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(NeoTheme.surfaceInset)
+            .overlay(
+                VStack {
+                    Spacer()
+                    Rectangle().fill(NeoTheme.border).frame(height: 1.5)
+                }
+            )
 
-            Divider()
-
-            if items.isEmpty && !vm.isScanningProjects {
-                ContentUnavailableView(
-                    t("Артефактов сборок не найдено", "No Build Artifacts Found"),
-                    systemImage: "hammer.fill",
-                    description: Text(t(
-                        "Нажмите «Сканировать проекты» для поиска node_modules, target, .venv, .build и Pods.",
-                        "Click \"Scan Projects\" to find node_modules, target, .venv, .build, and Pods."
-                    ))
+            if items.isEmpty && vm.isScanningProjects {
+                ProgressView(t("Поиск…", "Searching…"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if items.isEmpty {
+                NeoEmptyState(
+                    glyph: .hammer,
+                    title: t("Артефактов сборок не найдено", "No Build Artifacts Found"),
+                    description: t(
+                        "Ищет node_modules, target, .venv, .build и Pods без удаления исходного кода.",
+                        "Scans for node_modules, target, .venv, .build, and Pods without touching source code."
+                    )
                 )
             } else {
-                List(items) { rec in
-                    HStack(spacing: 12) {
-                        Button {
-                            if selectedIDs.contains(rec.id) {
-                                selectedIDs.remove(rec.id)
-                            } else {
-                                selectedIDs.insert(rec.id)
-                            }
-                        } label: {
-                            Image(systemName: selectedIDs.contains(rec.id) ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(selectedIDs.contains(rec.id) ? Color.accentColor : .secondary)
-                        }
-                        .buttonStyle(.plain)
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(items) { rec in
+                            let isSel = selectedIDs.contains(rec.id)
+                            let barColor = rec.isActive ? NeoTheme.amber : (rec.inactiveDays >= 30 ? NeoTheme.phosphor : NeoTheme.cobalt)
+                            NeoRowCard(accentBar: barColor, isSelected: isSel) {
+                                HStack(spacing: 12) {
+                                    NeoCheckbox(label: rec.artifactPath, isChecked: isSel) {
+                                        if isSel { selectedIDs.remove(rec.id) } else { selectedIDs.insert(rec.id) }
+                                    }
+                                    .disabled(rec.isProtected)
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text("\(rec.projectName) / \(rec.artifactName)")
-                                    .font(.headline)
-                                Text(rec.ecosystem)
-                                    .font(.caption2.bold())
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(.blue.opacity(0.16), in: Capsule())
-                                    .foregroundStyle(.blue)
-                                if rec.isActive {
-                                    Text(t("Активен (\(rec.activeProcesses.prefix(2).joined(separator: ", ")))", "Active (\(rec.activeProcesses.prefix(2).joined(separator: ", ")))"))
-                                        .font(.caption2.bold())
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 1)
-                                        .background(.orange.opacity(0.18), in: Capsule())
-                                        .foregroundStyle(.orange)
-                                } else if rec.inactiveDays >= 30 {
-                                    Text(t("Неактивен \(rec.inactiveDays) дн.", "Inactive \(rec.inactiveDays)d"))
-                                        .font(.caption2.bold())
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 1)
-                                        .background(.green.opacity(0.16), in: Capsule())
-                                        .foregroundStyle(.green)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text("\(rec.projectName) / \(rec.artifactName)")
+                                                .font(NeoTheme.heading(13))
+                                                .foregroundStyle(NeoTheme.ink)
+                                            NeoTag(text: rec.ecosystem, color: NeoTheme.cobalt)
+                                            if !rec.hasLockfile {
+                                                NeoTag(text: t("НЕТ LOCK-ФАЙЛА", "NO LOCKFILE"), color: NeoTheme.amber)
+                                            }
+                                            if rec.isActive {
+                                                NeoTag(
+                                                    text: t("АКТИВЕН (\(rec.activeProcesses.prefix(2).joined(separator: ", ")))", "ACTIVE (\(rec.activeProcesses.prefix(2).joined(separator: ", ")))"),
+                                                    color: NeoTheme.amber
+                                                )
+                                            } else if rec.isProtected {
+                                                NeoTag(text: t("ЗАЩИЩЕНО", "PROTECTED"), color: NeoTheme.amber)
+                                            } else if rec.inactiveDays >= 30 {
+                                                NeoTag(
+                                                    text: t("ОЦЕНКА ПРОСТОЯ \(rec.inactiveDays) ДН.", "EST. IDLE \(rec.inactiveDays)D"),
+                                                    color: NeoTheme.phosphor
+                                                )
+                                            }
+                                        }
+                                        Text(rec.artifactPath)
+                                            .font(NeoTheme.micro(11))
+                                            .foregroundStyle(NeoTheme.inkMuted)
+                                            .lineLimit(1)
+                                            .textSelection(.enabled)
+                                    }
+
+                                    Spacer()
+
+                                    Text(ByteFormat.string(rec.allocatedBytes))
+                                        .font(NeoTheme.heading(13.5).monospacedDigit())
+                                        .foregroundStyle(NeoTheme.ink)
+
+                                    NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rec.artifactPath)])
+                                    }
+                                    .help(t("Показать в Finder", "Reveal in Finder"))
+
+                                    NeoButton(
+                                        title: t("УДАЛИТЬ", "TRASH"),
+                                        icon: .trash,
+                                        variant: .danger,
+                                        compact: true,
+                                        disabled: vm.isCleaning || rec.isProtected
+                                    ) {
+                                        artifactPendingTrash = rec
+                                    }
                                 }
                             }
-                            Text(rec.artifactPath)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .textSelection(.enabled)
                         }
-
-                        Spacer()
-
-                        Text(ByteFormat.string(rec.allocatedBytes))
-                            .font(.headline.monospacedDigit())
-
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rec.artifactPath)])
-                        } label: {
-                            Image(systemName: "folder")
-                        }
-                        .buttonStyle(.borderless)
-                        .help(t("Показать в Finder", "Reveal in Finder"))
-
-                        Button(role: .destructive) {
-                            artifactPendingTrash = rec
-                        } label: {
-                            Label(vm.isDryRun ? "Dry-Run" : t("В Корзину", "Trash"), systemImage: "trash")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(vm.isDryRun ? .blue : .red)
-                        .disabled(vm.isCleaning)
                     }
-                    .padding(.vertical, 4)
+                    .padding(18)
                 }
-                .listStyle(.inset)
             }
         }
-        .searchable(text: $searchText, prompt: t("Поиск по проекту или стеку...", "Search by project or ecosystem..."))
-        .navigationTitle(t("Сборки проектов", "Project Builds"))
         .task {
             if vm.projectArtifacts.isEmpty {
                 await vm.scanProjectArtifacts()
@@ -215,7 +208,7 @@ struct ProjectArtifactsView: View {
             Button(t("Отмена", "Cancel"), role: .cancel) { artifactPendingTrash = nil }
             if let rec = artifactPendingTrash {
                 Button(
-                    vm.isDryRun ? "Dry-Run" : t("В Корзину (\(ByteFormat.string(rec.allocatedBytes)))", "Move to Trash (\(ByteFormat.string(rec.allocatedBytes)))"),
+                    t("В Корзину (\(ByteFormat.string(rec.allocatedBytes)))", "Move to Trash (\(ByteFormat.string(rec.allocatedBytes)))"),
                     role: .destructive
                 ) {
                     Task {
@@ -227,22 +220,22 @@ struct ProjectArtifactsView: View {
         } message: {
             if let rec = artifactPendingTrash {
                 Text(t(
-                    "\(rec.projectName)/\(rec.artifactName) (\(rec.ecosystem)) будет перенесена в Корзину. Исходный код проекта не затрагивается.",
-                    "\(rec.projectName)/\(rec.artifactName) (\(rec.ecosystem)) will be moved to Trash. Project source code is untouched."
+                    "\(rec.projectName)/\(rec.artifactName) (\(rec.ecosystem)) будет перенесена в Корзину. Проверьте локальные изменения и возможность восстановления.",
+                    "\(rec.projectName)/\(rec.artifactName) (\(rec.ecosystem)) will be moved to Trash. Check local edits and whether dependencies can be restored."
                 ))
             }
         }
         .alert(t("Перенести выбранные папки сборок в Корзину?", "Move selected build folders to Trash?"), isPresented: $showConfirmBatchTrash) {
             Button(t("Отмена", "Cancel"), role: .cancel) {}
             Button(t("В Корзину (\(selectedIDs.count))", "Move to Trash (\(selectedIDs.count))"), role: .destructive) {
-                let batch = items.filter { selectedIDs.contains($0.id) }
+                let batch = items.filter { !$0.isProtected && selectedIDs.contains($0.id) }
                 Task {
                     await vm.trashProjectArtifacts(batch)
                     selectedIDs.removeAll()
                 }
             }
         } message: {
-            Text(t("Исходный код проектов не затрагивается; папки сборок перенесутся в Корзину.", "Project source code is untouched; build folders will be moved to Trash."))
+            Text(t("Проверьте локальные изменения и возможность восстановления зависимостей.", "Check local edits and whether dependencies can be restored."))
         }
     }
 }

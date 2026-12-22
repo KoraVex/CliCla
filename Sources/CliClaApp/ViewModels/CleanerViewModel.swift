@@ -21,7 +21,32 @@ public enum CleanReminderCadence: String, Codable, Sendable, CaseIterable, Ident
     }
 }
 
-public enum SidebarSection: String, CaseIterable, Identifiable {
+enum SettingsPage { case general, ai, safety, automation }
+
+public enum WorkspaceGroup: String, CaseIterable, Identifiable {
+    case home
+    case audit
+    case storage
+    case system
+
+    public var id: String { rawValue }
+
+    var start: AppSection { sections.first ?? .overview }
+
+    public var sections: [AppSection] {
+        switch self {
+        case .home: return [.overview]
+        case .audit:
+            return [.safe, .review, .personal, .grayZone]
+        case .storage:
+            return [.spaceLens, .largeFiles, .duplicates, .projectArtifacts, .aiModels, .vmImages]
+        case .system:
+            return [.uninstaller, .launchAgents, .monitor]
+        }
+    }
+}
+
+public enum AppSection: String, CaseIterable, Identifiable {
     case overview = "Обзор"
     case safe = "Группа A — Безопасно"
     case review = "Группа B — Проверить"
@@ -43,49 +68,71 @@ public enum SidebarSection: String, CaseIterable, Identifiable {
 
     public var icon: String {
         switch self {
-        case .overview: return "gauge.with.dots.needle.bottom.50percent"
-        case .safe: return "checkmark.shield.fill"
-        case .review: return "exclamationmark.triangle.fill"
-        case .personal: return "lock.shield.fill"
-        case .grayZone: return "sparkles"
-        case .spaceLens: return "circle.hexagongrid"
+        case .overview: return "internaldrive"
+        case .safe: return "checkmark.shield"
+        case .review: return "exclamationmark.triangle"
+        case .personal: return "lock.shield"
+        case .grayZone: return "questionmark.folder"
+        case .spaceLens: return "square.grid.2x2"
         case .largeFiles: return "doc.badge.clock"
         case .duplicates: return "doc.on.doc"
-        case .projectArtifacts: return "hammer.fill"
+        case .projectArtifacts: return "hammer"
         case .aiModels: return "cpu"
         case .vmImages: return "desktopcomputer"
         case .uninstaller: return "app.badge.checkmark"
-        case .launchAgents: return "bolt.badge.checkmark"
+        case .launchAgents: return "bolt.horizontal"
         case .monitor: return "waveform.path.ecg"
         case .auditLog: return "clock.arrow.circlepath"
         case .settings: return "slider.horizontal.3"
         }
     }
+
+    public var usesFindingsBar: Bool {
+        switch self {
+        case .overview, .safe, .review, .personal, .grayZone:
+            return true
+        default:
+            return false
+        }
+    }
+
+
 }
 
 @MainActor
 @Observable
 public final class CleanerViewModel {
-    public var selectedSection: SidebarSection = .overview
+    var settingsPage: SettingsPage = .general
+    public var selectedSection: AppSection = .overview
     public var isScanning: Bool = false
     public var isAnalyzingAI: Bool = false
     public var isCleaning: Bool = false
     public var statusMessage: String = "Готов к аудиту диска"
     public var errorBanner: String?
 
+    public private(set) var cacheReport = false
     public var report: ScanReport?
     public var findings: [Finding] = []
-    public var lastCleanupResults: [CleanupItemResult] = []
+    public var lastCleanupResults: [CleanupItemResult] = [] {
+        didSet {
+            let failures = lastCleanupResults.filter { !$0.succeeded }
+            errorBanner = failures.first.map { "\(failures.count) × \($0.message)" }
+        }
+    }
     public var auditHistory: [AuditEntry] = []
 
-    public var isDryRun: Bool = true
     public var showPayloadInspector: Bool = false
     public var currentPayload: SanitizedPayload?
-    public var showConfirmRealClean: Bool = false
+    var pendingCleanup: CleanupRequest?
     public var copiedScriptToast: Bool = false
 
+    var aiFeedback = ""
+    var checkingAI = false
     public var aiConfig: AIConfig {
-        didSet { saveAIConfig() }
+        didSet {
+            aiFeedback = ""
+            saveAIConfig()
+        }
     }
     public var language: AppLanguage {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey) }
@@ -104,6 +151,8 @@ public final class CleanerViewModel {
     public var isScanningSpaceLens: Bool = false
     public var duplicateGroups: [DuplicateGroup] = []
     public var isScanningDuplicates: Bool = false
+    public var extendedDuplicates = false
+    public var completedDuplicateScan = false
     public var localAIModels: [LocalAIModelRecord] = []
     public var isScanningAIModels: Bool = false
     public var vmImages: [VMImageRecord] = []
@@ -140,7 +189,17 @@ public final class CleanerViewModel {
     public var monitorAlerts: [MonitorAlert] = []
     public var isCheckingGrowth: Bool = false
 
-    private let orchestrator = CliClaOrchestrator()
+    public private(set) var scanDiagnostics: [String] = []
+    var fileQuestion: FileQuestion?
+    var requestedAppPath: String?
+    var scheduleTask: Task<Void, Never>?
+    var scheduleBusy = false
+    var readinessByPath = [String: ScheduledCachePolicy.Readiness]()
+    var schedulePreview: [Finding] = []
+    var schedulePreviewStatus = ""
+    var scheduleStatus = UserDefaults.standard.string(forKey: "scheduleStatus.v2") ?? ""
+    var leftoverPaths: [String] = []
+    let orchestrator = CliClaOrchestrator(rulesEngine: RulesEngine(rules: DefaultRules.loadRules(cacheScan: true), includeCompiler: true))
     private let uninstaller = AppUninstaller()
     private let largeFilesScanner = LargeFilesScanner()
     private let projectArtifactsScanner = ProjectArtifactsScanner()
@@ -185,7 +244,30 @@ public final class CleanerViewModel {
         }
         if let data = UserDefaults.standard.data(forKey: Self.aiConfigKey),
            let decoded = try? JSONDecoder().decode(AIConfig.self, from: data) {
-            self.aiConfig = decoded
+            var config = decoded
+            if config.provider != .localEndpoint { config.endpointURL = config.provider.defaultBaseURL }
+            if config.provider == .anthropic && config.model == "claude-3-5-haiku-latest" {
+                config.model = AIProviderKind.anthropic.defaultModel
+            }
+            // Older versions persisted a key without reliable provider ownership.
+            if let legacy = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let key = legacy["apiKey"] as? String, !key.isEmpty {
+                config.isEnabled = false
+                config.apiKey = key
+                self.aiFeedback = "Проверьте провайдера и сохраните старый ключ в Связке ключей."
+                if Bundle.main.bundleURL.pathExtension == "app" {
+                    do {
+                        try AIKeychain.importLegacy(config)
+                        self.aiFeedback = "Ключ перенесён в Связку ключей. Проверьте провайдера перед включением AI."
+                    } catch {
+                        self.errorBanner = "Старый ключ доступен только в этом сеансе. Сохраните его в настройках AI."
+                    }
+                }
+            }
+            self.aiConfig = config
+            if Bundle.main.bundleURL.pathExtension == "app" {
+                UserDefaults.standard.set(try? JSONEncoder().encode(config), forKey: Self.aiConfigKey)
+            }
         } else {
             self.aiConfig = AIConfig()
         }
@@ -222,15 +304,17 @@ public final class CleanerViewModel {
     }
 
     public func removeLaunchAgent(_ agent: LaunchAgentItem) async {
+        guard !isCleaning else { return }
+        isCleaning = true
+        defer { isCleaning = false }
         let finding = launchAgentsManager.buildRemovalFinding(for: agent)
-        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun && results.allSatisfy(\.succeeded) {
+        if results.allSatisfy(\.succeeded) {
             launchAgents.removeAll { $0.id == agent.id }
             statusMessage = "Агент \(agent.label) выгружен и перенесён в Корзину."
-        } else if isDryRun {
-            statusMessage = "Dry-Run: агент \(agent.label) готов к выгрузке."
+
         }
     }
 
@@ -259,8 +343,11 @@ public final class CleanerViewModel {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         if let data = try? encoder.encode(DefaultRules.builtInRules) {
-            try? data.write(to: URL(fileURLWithPath: rulesPath), options: .atomic)
-            rulesExportMessage = "Правила сохранены в \(rulesPath)"
+            if !FileManager.default.fileExists(atPath: rulesPath) {
+                do { try data.write(to: URL(fileURLWithPath: rulesPath), options: .withoutOverwriting) }
+                catch { errorBanner = error.localizedDescription; return }
+            }
+            rulesExportMessage = L10n.t("Файл правил: ", "Rules file: ", lang: language) + rulesPath
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rulesPath)])
         }
     }
@@ -379,46 +466,76 @@ public final class CleanerViewModel {
         self.isScanningApps = false
     }
 
-    public func uninstallApp(_ app: InstalledAppRecord) async {
-        guard !isCleaning else { return }
+    public func uninstallApp(_ app: InstalledAppRecord, including paths: Set<String> = []) async {
+        guard !app.protected, !isCleaning else { return }
         isCleaning = true
+        guard !app.isRunning, NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleId).isEmpty else {
+            isCleaning = false
+            errorBanner = L10n.t("Закройте приложение и повторите поиск.", "Quit the app and scan again.", lang: language)
+            return
+        }
         let uninstallFindings = uninstaller.buildUninstallFindings(for: app, includeAppBundle: true)
-        let results = await orchestrator.executor.execute(findings: uninstallFindings, dryRun: isDryRun)
+            .filter { $0.path == app.appPath || paths.contains($0.path) }
+        guard uninstallFindings.first?.path == app.appPath, uninstallFindings.count == paths.count + 1 else {
+            isCleaning = false
+            return
+        }
+        var results = [CleanupItemResult]()
+        for target in uninstallFindings {
+            guard NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleId).isEmpty else { break }
+            let step = await orchestrator.executor.execute(findings: [target], dryRun: false)
+            results += step
+            if step.first?.succeeded != true { break }
+        }
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun && results.allSatisfy(\.succeeded) {
+        if results.count == uninstallFindings.count && results.allSatisfy(\.succeeded) {
             installedApps.removeAll { $0.id == app.id }
-            statusMessage = "Приложение \(app.name) и его хвосты перенесены в Корзину."
-        } else if isDryRun {
-            statusMessage = "Dry-Run деинсталляции \(app.name): \(results.count) объектов."
+            statusMessage = "Приложение \(app.name) и выбранные объекты перенесены в Корзину."
+        } else {
+            if results.first?.succeeded == true { installedApps.removeAll { $0.id == app.id } }
+            if errorBanner == nil {
+                errorBanner = L10n.t("Операция прервана. Проверьте журнал и обновите список.", "Operation interrupted. Check the log and refresh.", lang: language)
+            }
+
         }
         isCleaning = false
     }
 
     public var selectedFindings: [Finding] {
-        findings.filter { $0.isSelected && !$0.isBlockedBySafety }
+        findings.filter { $0.risk != .personal && $0.isSelected && !$0.isBlockedBySafety }
     }
 
     public var selectedBytes: Int64 {
-        selectedFindings.reduce(0) { $0 + $1.estimatedBytes }
+        selectedFindings.estimatedFootprint
     }
 
     public var liveSafeReclaimableBytes: Int64 {
         findings.filter { $0.risk == .safe && !$0.isBlockedBySafety }
-            .reduce(0) { $0 + $1.estimatedBytes }
+            .estimatedFootprint
     }
 
     public var liveTotalReclaimableBytes: Int64 {
         findings.filter { $0.risk != .personal && !$0.isBlockedBySafety }
-            .reduce(0) { $0 + $1.estimatedBytes }
+            .estimatedFootprint
     }
 
     public func findings(for risk: RiskLevel) -> [Finding] {
         findings.filter { $0.risk == risk }
     }
 
-    public func runScan() async {
-        guard !isScanning else { return }
+    func exclusionsReady() -> Bool {
+        guard orchestrator.ignoreStore.validatedPaths() != nil else {
+            errorBanner = L10n.t("Не удалось прочитать исключения. Очистка заблокирована. Проверьте файл ~/Library/Application Support/CliCla/ignore.json.",
+                                "Cannot read exclusions. Cleanup blocked. Check ~/Library/Application Support/CliCla/ignore.json.", lang: language)
+            return false
+        }
+        return true
+    }
+
+    public func runScan(cachesOnly: Bool = false) async {
+        guard !isScanning, !isCleaning, !isAnalyzingAI else { return }
+        guard exclusionsReady() else { return }
         isScanning = true
         errorBanner = nil
         lastCleanupResults = []
@@ -426,50 +543,76 @@ public final class CleanerViewModel {
         activeScanCancellation = token
         statusMessage = L10n.t("Запускаю аудит...", "Starting disk audit...", lang: language)
 
-        let result = await orchestrator.runScan(aiConfig: nil, cancellationToken: token) { [weak self] msg in
-            Task { @MainActor in
-                self?.statusMessage = msg
+        let result: ScanReport
+        if cachesOnly {
+            statusMessage = L10n.t("Проверяю кэши приложений…", "Checking app caches…", lang: language)
+            result = await orchestrator.runCacheScan(token: token)
+        } else {
+            result = await orchestrator.runScan(aiConfig: nil, cancellationToken: token) { [weak self] msg in
+                Task { @MainActor in
+                    guard self?.isScanning == true else { return }
+                    self?.statusMessage = msg
+                }
             }
         }
 
         self.activeScanCancellation = nil
+        guard !token.isCancelled else {
+            isScanning = false
+            statusMessage = L10n.t("Сканирование отменено.", "Scan cancelled.", lang: language)
+            return
+        }
+        self.scanDiagnostics = token.diagnostics
+        self.cacheReport = cachesOnly
         self.report = result
         self.findings = result.findings
+        // A full scan with an older exported rule set must not silently select new paths.
+        if !cachesOnly {
+            let approved = Set(DefaultRules.loadRules().filter { $0.risk == .safe }.map { NSHomeDirectory() + "/" + $0.relativePath })
+            for index in findings.indices where findings[index].source == .deterministicRule &&
+                    !approved.contains(findings[index].path) {
+                findings[index].isSelected = false
+            }
+        }
         self.currentPayload = orchestrator.previewAIPayload(for: result)
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
         self.isScanning = false
-        if token.isCancelled {
-            self.statusMessage = L10n.t("Сканирование отменено.", "Scan cancelled.", lang: language)
-        } else {
-            self.statusMessage = L10n.t(
-                String(format: "Аудит завершён за %.1f сек (%d файлов)", result.durationSeconds, result.totalScannedFiles),
-                String(format: "Audit finished in %.1fs (%d files)", result.durationSeconds, result.totalScannedFiles),
-                lang: language
-            )
-        }
+        self.statusMessage = L10n.t(
+            String(format: "Аудит завершён за %.1f сек (%d файлов)", result.durationSeconds, result.totalScannedFiles),
+            String(format: "Audit finished in %.1fs (%d files)", result.durationSeconds, result.totalScannedFiles),
+            lang: language
+        )
+    }
+
+    private var activeAIConfig: AIConfig {
+        var config = aiConfig
+        config.respondInEnglish = language == .en
+        return config
     }
 
     public func runAIOnGrayZone() async {
-        guard let report, !isAnalyzingAI else { return }
+        guard let report, let payload = currentPayload, !payload.items.isEmpty,
+              !isAnalyzingAI, !isScanning, !isCleaning, !checkingAI else { return }
+        let config = activeAIConfig
+        defer { isAnalyzingAI = false }
         isAnalyzingAI = true
         errorBanner = nil
-        statusMessage = "Отправляю санитизированную «серую зону» в AI..."
+        statusMessage = L10n.t("Анализирую обезличенные данные…", "Analyzing redacted data…", lang: language)
 
-        let payload = currentPayload ?? orchestrator.previewAIPayload(for: report)
         let nodesByPath = Dictionary(uniqueKeysWithValues: report.grayZoneNodes.map { ($0.path, $0) })
-        let openFiles = orchestrator.enricher.snapshotOpenFiles()
-        var contexts: [String: EnrichmentContext] = [:]
-        for node in report.grayZoneNodes {
-            contexts[node.path] = orchestrator.enricher.enrich(node: node, openFiles: openFiles)
-        }
-
+        let contexts = report.grayContexts ?? [:]
         do {
             let aiFindings = try await orchestrator.aiAnalyzer.classify(
                 payload: payload,
                 nodesByPath: nodesByPath,
                 contextsByPath: contexts,
-                config: aiConfig
+                config: try AIKeychain.forRequest(config)
             )
+            guard config == activeAIConfig, currentPayload == payload else {
+                statusMessage = "Настройки или список изменились. Повторите AI-анализ."
+                return
+            }
+            findings.removeAll { $0.source == .aiEstimate }
             let guarded = orchestrator.safetyGuard.enforce(on: aiFindings)
             // Merge without duplicating paths
             let existingPaths = Set(findings.map(\.path))
@@ -479,23 +622,37 @@ public final class CleanerViewModel {
                 if $0.risk != $1.risk { return $0.risk < $1.risk }
                 return $0.estimatedBytes > $1.estimatedBytes
             }
-            statusMessage = "AI классифицировал \(fresh.count) папок (все ограничены Группой B/C)."
+            statusMessage = L10n.t("ИИ проверил папок: \(fresh.count). Автовыбор отключён.", "AI reviewed \(fresh.count) folders. Auto-selection is off.", lang: language)
         } catch {
             errorBanner = error.localizedDescription
-            statusMessage = "Ошибка AI-анализа"
+            statusMessage = L10n.t("ИИ недоступен. Результаты локальной проверки сохранены.", "AI unavailable. Local results are unchanged.", lang: language)
         }
+    }
 
-        isAnalyzingAI = false
+    func testAIConnection() async {
+        guard !checkingAI, !isAnalyzingAI else { return }
+        checkingAI = true
+        defer { checkingAI = false }
+        let config = activeAIConfig
+        aiFeedback = ""
+        do {
+            try await orchestrator.aiAnalyzer.checkConnection(config: try AIKeychain.forRequest(config))
+            if config == activeAIConfig {
+                aiFeedback = L10n.t("Модель вернула корректный ответ.", "Valid model response.", lang: language)
+            }
+        } catch {
+            if config == activeAIConfig { aiFeedback = error.localizedDescription }
+        }
     }
 
     public func toggleSelection(id: String) {
         guard let idx = findings.firstIndex(where: { $0.id == id }) else { return }
-        guard !findings[idx].isBlockedBySafety else { return }
+        guard findings[idx].risk != .personal, !findings[idx].isBlockedBySafety else { return }
         findings[idx].isSelected.toggle()
     }
 
-    public func selectAllSafe() {
-        for idx in findings.indices {
+    public func selectAllSafe(visible: Set<String>? = nil) {
+        for idx in findings.indices where visible?.contains(findings[idx].id) != false {
             if findings[idx].risk == .safe && !findings[idx].isBlockedBySafety {
                 findings[idx].isSelected = true
             }
@@ -508,37 +665,45 @@ public final class CleanerViewModel {
         }
     }
 
-    public func executeSelectedCleanup() async {
+    func requestCleanupConfirmation() {
+        guard !isCleaning, !isScanning, !isAnalyzingAI, !selectedFindings.isEmpty else { return }
+        pendingCleanup = CleanupRequest(items: selectedFindings)
+    }
+
+    func executeSelectedCleanup(confirmed: CleanupRequest?) async {
         let targets = selectedFindings
-        guard !targets.isEmpty, !isCleaning else { return }
+        guard !targets.isEmpty, !isCleaning, !isScanning, !isAnalyzingAI else { return }
+        guard confirmed?.items == targets else {
+            errorBanner = L10n.t("Выбор изменился. Проверьте список ещё раз.",
+                                 "Selection changed. Review the list again.", lang: language)
+            return
+        }
         isCleaning = true
         errorBanner = nil
-        statusMessage = isDryRun
-            ? L10n.t("Выполняю Dry-Run симуляцию...", "Running Dry-Run simulation...", lang: language)
-            : L10n.t("Выполняю безопасную очистку...", "Running safe cleanup...", lang: language)
+        statusMessage = L10n.t("Выполняю безопасную очистку...", "Running safe cleanup...", lang: language)
 
-        let results = await orchestrator.executor.execute(findings: targets, dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: targets, dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
 
-        let freed = results.filter(\.succeeded).reduce(Int64(0)) { $0 + $1.estimatedBytes }
-        if isDryRun {
-            statusMessage = L10n.t(
-                "Dry-Run завершён: будет освобождено \(ByteFormat.string(freed, approximate: true))",
-                "Dry-Run complete: would free \(ByteFormat.string(freed, approximate: true))",
-                lang: language
-            )
-        } else {
-            // Remove succeeded items from current list
-            let succeededIDs = Set(results.filter(\.succeeded).map(\.findingId))
-            findings.removeAll { succeededIDs.contains($0.id) }
-            statusMessage = L10n.t(
-                "Очищено \(succeededIDs.count) объектов (\(ByteFormat.string(freed, approximate: true)))",
-                "Cleaned \(succeededIDs.count) items (\(ByteFormat.string(freed, approximate: true)))",
-                lang: language
-            )
-        }
+        let succeededIDs = Set(results.filter(\.succeeded).map(\.findingId))
+        findings.removeAll { succeededIDs.contains($0.id) }
+        await refreshTrashSize()
+        statusMessage = actionSummary(results.filter(\.succeeded).map(\.action))
         isCleaning = false
+    }
+
+    func actionSummary(_ actions: [ActionKind]) -> String {
+        var trash = 0, direct = 0, commands = 0
+        for action in actions {
+            switch action {
+            case .moveToTrash, .launchdBootoutAndTrash: trash += 1
+            case .directUnlink: direct += 1
+            case .nativeCommand: commands += 1
+            }
+        }
+        return L10n.t("В Корзину: \(trash). Безвозвратно: \(direct). Штатные команды: \(commands).",
+                      "Trash: \(trash). Permanent deletion: \(direct). Native commands: \(commands).", lang: language)
     }
 
     public func copyShellScriptToClipboard() {
@@ -554,22 +719,29 @@ public final class CleanerViewModel {
     }
 
     public func triggerQuickSafeClean() {
+        guard !isScanning, !isCleaning, !isAnalyzingAI, pendingCleanup == nil else { return }
+        // Quick cleanup promises only group A, even after a manual selection in B.
+        clearSelections()
         selectAllSafe()
         guard !selectedFindings.isEmpty else { return }
-        if isDryRun {
-            Task { await executeSelectedCleanup() }
-        } else {
-            showConfirmRealClean = true
-        }
+        requestCleanupConfirmation()
+    }
+
+    var extraRoots = UserDefaults.standard.stringArray(forKey: "extraLargeRoots") ?? [] {
+        didSet { UserDefaults.standard.set(extraRoots, forKey: "extraLargeRoots") }
     }
 
     public func scanLargeFiles() async {
         guard !isScanningLargeFiles else { return }
         isScanningLargeFiles = true
         let minBytes = Int64(max(10, largeFileMinMB)) * 1024 * 1024
+        let extra = extraRoots.filter { FinderTarget.parse([URL(fileURLWithPath: $0)]) == .folder($0) }
+        let roots = LargeFilesScanner.defaultRoots + extra
+        let ignore = orchestrator.ignoreStore
         let scanner = self.largeFilesScanner
         let found = await Task.detached(priority: .userInitiated) {
-            scanner.scan(minBytes: minBytes)
+            let excluded = ignore.loadPaths()
+            return scanner.scan(roots: roots, minBytes: minBytes).filter { !ignore.isIgnored($0.path, ignoredPaths: excluded) }
         }.value
         self.largeFiles = found
         self.isScanningLargeFiles = false
@@ -579,10 +751,10 @@ public final class CleanerViewModel {
         guard !isCleaning else { return }
         isCleaning = true
         let finding = largeFilesScanner.buildRemovalFinding(for: record)
-        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun && results.first?.succeeded == true {
+        if results.first?.succeeded == true {
             largeFiles.removeAll { $0.id == record.id }
         }
         isCleaning = false
@@ -606,10 +778,10 @@ public final class CleanerViewModel {
         guard !isCleaning else { return }
         isCleaning = true
         let finding = projectArtifactsScanner.buildRemovalFinding(for: record)
-        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun && results.first?.succeeded == true {
+        if results.first?.succeeded == true {
             projectArtifacts.removeAll { $0.id == record.id }
         }
         isCleaning = false
@@ -644,13 +816,11 @@ public final class CleanerViewModel {
         guard !records.isEmpty, !isCleaning else { return }
         isCleaning = true
         let findingsList = records.map { largeFilesScanner.buildRemovalFinding(for: $0) }
-        let results = await orchestrator.executor.execute(findings: findingsList, dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: findingsList, dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun {
-            let removedPaths = Set(results.filter(\.succeeded).map(\.path))
-            largeFiles.removeAll { removedPaths.contains($0.path) }
-        }
+        let removedPaths = Set(results.filter(\.succeeded).map(\.path))
+        largeFiles.removeAll { removedPaths.contains($0.path) }
         isCleaning = false
     }
 
@@ -658,13 +828,11 @@ public final class CleanerViewModel {
         guard !records.isEmpty, !isCleaning else { return }
         isCleaning = true
         let findingsList = records.map { projectArtifactsScanner.buildRemovalFinding(for: $0) }
-        let results = await orchestrator.executor.execute(findings: findingsList, dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: findingsList, dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun {
-            let removedPaths = Set(results.filter(\.succeeded).map(\.path))
-            projectArtifacts.removeAll { removedPaths.contains($0.artifactPath) }
-        }
+        let removedPaths = Set(results.filter(\.succeeded).map(\.path))
+        projectArtifacts.removeAll { removedPaths.contains($0.artifactPath) }
         isCleaning = false
     }
 
@@ -691,40 +859,51 @@ public final class CleanerViewModel {
         guard !isCleaning else { return }
         isCleaning = true
         let finding = spaceLensScanner.buildRemovalFinding(for: entry)
-        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun && results.first?.succeeded == true {
+        if results.first?.succeeded == true {
             spaceLensEntries.removeAll { $0.id == entry.id }
         }
         isCleaning = false
     }
 
     public func scanDuplicates() async {
-        guard !isScanningDuplicates else { return }
+        guard !isScanningDuplicates, !isCleaning else { return }
         isScanningDuplicates = true
+        let extended = extendedDuplicates
         let scanner = self.duplicatesScanner
         let groups = await Task.detached(priority: .userInitiated) {
-            scanner.scan()
+            extended ? scanner.scanExtended() : scanner.scan()
         }.value
+        completedDuplicateScan = true
         self.duplicateGroups = groups
         self.isScanningDuplicates = false
     }
 
     public func trashDuplicates(_ items: [DuplicateFileItem]) async {
-        guard !items.isEmpty, !isCleaning else { return }
+        guard !extendedDuplicates, !isScanningDuplicates, !items.isEmpty, !isCleaning else { return }
         isCleaning = true
+        let scanner = duplicatesScanner
+        let groups = duplicateGroups
+        let valid = await Task.detached(priority: .userInitiated) {
+            scanner.canRemove(items, from: groups)
+        }.value
+        guard valid else {
+            isCleaning = false
+            errorBanner = L10n.t("Оставьте одну неизменённую копию в каждой группе и повторите поиск.",
+                                 "Keep one unchanged copy per group and scan again.", lang: language)
+            return
+        }
         let findingsList = items.map { duplicatesScanner.buildRemovalFinding(for: $0) }
-        let results = await orchestrator.executor.execute(findings: findingsList, dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: findingsList, dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun {
-            let removed = Set(results.filter(\.succeeded).map(\.path))
-            duplicateGroups = duplicateGroups.compactMap { grp in
-                let remaining = grp.files.filter { !removed.contains($0.path) }
-                guard remaining.count > 1 else { return nil }
-                return DuplicateGroup(sha256Hex: grp.sha256Hex, fileSizeBytes: grp.fileSizeBytes, files: remaining)
-            }
+        let removed = Set(results.filter(\.succeeded).map(\.path))
+        duplicateGroups = duplicateGroups.compactMap { grp in
+            let remaining = grp.files.filter { !removed.contains($0.path) }
+            guard remaining.count > 1 else { return nil }
+            return DuplicateGroup(sha256Hex: grp.sha256Hex, fileSizeBytes: grp.fileSizeBytes, files: remaining)
         }
         isCleaning = false
     }
@@ -745,33 +924,41 @@ public final class CleanerViewModel {
         guard !isCleaning else { return }
         isCleaning = true
         let finding = aiModelsScanner.buildRemovalFinding(for: model)
-        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun && results.first?.succeeded == true {
+        if results.first?.succeeded == true {
             localAIModels.removeAll { $0.id == model.id }
         }
         isCleaning = false
     }
 
     public func ignoreFinding(path: String) {
+        guard exclusionsReady() else { return }
         ignoredPaths = orchestrator.ignoreStore.add(path: path)
-        findings.removeAll { $0.path == path || $0.path.hasPrefix(path + "/") }
+        currentPayload = report.map { orchestrator.previewAIPayload(for: $0) }
+        let ignore = orchestrator.ignoreStore
+        let paths = ignoredPaths
+        findings.removeAll { ignore.isIgnored($0.path, ignoredPaths: paths) }
     }
 
     public func restoreIgnoredPath(_ path: String) {
+        guard exclusionsReady() else { return }
         ignoredPaths = orchestrator.ignoreStore.remove(path: path)
+        currentPayload = report.map { orchestrator.previewAIPayload(for: $0) }
     }
 
     public func evictICloudFile(_ record: LargeFileRecord) async {
         guard !isCleaning else { return }
         isCleaning = true
-        if isDryRun {
-            statusMessage = L10n.t(
-                "Dry-Run: локальная копия \(record.name) будет удалена (файл останется в iCloud).",
-                "Dry-Run: local download of \(record.name) would be evicted (kept in iCloud).",
-                lang: language
-            )
+        guard !orchestrator.ignoreStore.isIgnored(record.path) else {
+            errorBanner = "Путь находится в исключениях."
+            isCleaning = false
+            return
+        }
+        guard let identity = record.scannedIdentity, FileIdentity(path: record.path) == identity,
+              SafetyGuard().isPathSafeToMutate(record.path).safe else {
+            errorBanner = L10n.t("Объект изменился. Повторите поиск.", "Item changed. Scan again.", lang: language)
             isCleaning = false
             return
         }
@@ -801,10 +988,10 @@ public final class CleanerViewModel {
         guard !isCleaning, !record.isRunning else { return }
         isCleaning = true
         let finding = vmImagesScanner.buildRemovalFinding(for: record)
-        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if !isDryRun && results.first?.succeeded == true {
+        if results.first?.succeeded == true {
             vmImages.removeAll { $0.id == record.id }
         }
         isCleaning = false
@@ -829,7 +1016,7 @@ public final class CleanerViewModel {
             ),
             isSelected: true
         )
-        let results = await orchestrator.executor.execute(findings: [finding], dryRun: isDryRun)
+        let results = await orchestrator.executor.execute(findings: [finding], dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
         statusMessage = results.first?.message ?? statusMessage

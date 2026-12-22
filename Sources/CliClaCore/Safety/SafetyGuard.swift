@@ -17,12 +17,13 @@ public struct SafetyGuard: Sendable {
     public var hardStopExactPaths: Set<String> {
         [
             "/", "/System", "/usr", "/bin", "/sbin", "/etc", "/var", "/private",
-            "/Library", "/Applications", "/Users",
+            "/Library", "/Applications", "/Users", "/private/var", "/private/etc", "/private/tmp", "/tmp",
             homeDirectory,
             "\(homeDirectory)/Library",
             "\(homeDirectory)/Library/Application Support",
             "\(homeDirectory)/Library/Caches",
             "\(homeDirectory)/Library/Preferences",
+            "\(homeDirectory)/Library/Developer",
             "\(homeDirectory)/Desktop",
             "\(homeDirectory)/Documents",
             "\(homeDirectory)/Downloads",
@@ -39,6 +40,8 @@ public struct SafetyGuard: Sendable {
             "/usr/sbin/",
             "/sbin/",
             "/bin/",
+            "\(homeDirectory)/Library/Application Support/MobileSync",
+            "\(homeDirectory)/Library/Developer/CoreDevice",
             "\(homeDirectory)/Library/Keychains",
             "\(homeDirectory)/Library/Mail",
             "\(homeDirectory)/Library/Messages",
@@ -54,18 +57,26 @@ public struct SafetyGuard: Sendable {
     public func isPathSafeToMutate(_ rawPath: String) -> (safe: Bool, reason: String?) {
         let expanded = (rawPath as NSString).expandingTildeInPath
 
+        guard expanded.hasPrefix("/"), !expanded.utf8.contains(0),
+              !expanded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else {
+            return (false, "Недопустимый путь.")
+        }
+
         // 1. Check raw path before resolving
         if let reason = matchStopList(expanded) {
             return (false, reason)
         }
 
-        // 2. Check lstat: refuse deleting a symlink whose target points to a protected path
+        // 2. Require the resolved target to be available and outside the stop list.
         var resolvedBuf = [CChar](repeating: 0, count: Int(PATH_MAX))
-        if realpath(expanded, &resolvedBuf) != nil {
-            let resolved = String(decoding: resolvedBuf.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, as: UTF8.self)
-            if let reason = matchStopList(resolved) {
-                return (false, "Симлинк ведёт в защищённый путь (\(resolved)): \(reason)")
-            }
+        guard realpath(expanded, &resolvedBuf) != nil else {
+            return (false, "Путь не удалось разрешить.")
+        }
+        guard let resolved = resolvedBuf.withUnsafeBufferPointer({ String(validatingCString: $0.baseAddress!) }) else {
+            return (false, "Не удалось прочитать путь.")
+        }
+        if let reason = matchStopList(resolved) {
+            return (false, "Симлинк ведёт в защищённый путь (\(resolved)): \(reason)")
         }
 
         return (true, nil)
@@ -73,16 +84,47 @@ public struct SafetyGuard: Sendable {
 
     private func matchStopList(_ path: String) -> String? {
         let clean = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
-        if hardStopExactPaths.contains(clean) {
+        if hardStopExactPaths.contains(where: { $0.lowercased() == clean.lowercased() }) {
             return "Защищённая корневая или системная директория."
         }
         for prefix in hardStopPrefixes {
             let cleanPrefix = prefix.hasSuffix("/") ? String(prefix.dropLast()) : prefix
-            if clean == cleanPrefix || clean.hasPrefix(cleanPrefix + "/") {
+            if clean.lowercased() == cleanPrefix.lowercased() || clean.lowercased().hasPrefix(cleanPrefix.lowercased() + "/") {
                 return "Защищённый системный или приватный путь (\(cleanPrefix))."
             }
         }
         return nil
+    }
+
+    /// Only Time Machine operates on a virtual target, never on a removable item.
+    func isSnapshotCommand(_ finding: Finding) -> Bool {
+        guard case let .nativeCommand(bin, args, _) = finding.action,
+              finding.source == .systemCollector, bin == "/usr/bin/tmutil" else { return false }
+        return (finding.path == "/" && args == ["thinlocalsnapshots", "/", "10000000000", "4"])
+            || (finding.path == "/.MobileBackups" && args == ["thinlocalsnapshots", "/", "999999999999", "4"])
+    }
+
+    private func isAllowedCommand(_ finding: Finding) -> Bool {
+        guard case let .nativeCommand(bin, args, _) = finding.action else { return false }
+        if isSnapshotCommand(finding) { return true }
+        if ["/opt/homebrew/bin/ollama", "/usr/local/bin/ollama"].contains(bin) {
+            return finding.source == .deterministicRule && finding.path == "\(homeDirectory)/.ollama/models/blobs"
+                && args.count == 2 && args[0] == "rm" && !args[1].isEmpty && !args[1].hasPrefix("-")
+                && !args[1].utf8.contains(0)
+        }
+        guard finding.source == .systemCollector else { return false }
+        switch bin {
+        case "/usr/bin/xcrun":
+            return finding.path == "\(homeDirectory)/Library/Developer/CoreSimulator/Devices"
+                && args == ["simctl", "delete", "unavailable"]
+        case "/opt/homebrew/bin/docker", "/usr/local/bin/docker":
+            return finding.path == "\(homeDirectory)/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"
+                && args == ["system", "prune", "-f"]
+        case "/opt/homebrew/bin/brew", "/usr/local/bin/brew":
+            return args == ["cleanup", "--prune=all"]
+        default:
+            return false
+        }
     }
 
     /// Applies all safety invariants to a list of findings.
@@ -93,25 +135,24 @@ public struct SafetyGuard: Sendable {
     public func enforce(on finding: Finding) -> Finding {
         var f = finding
 
-        // Native commands (brew, simctl, tmutil) target system managers, not raw rm -rf on the path
-        let isNativeCmd: Bool
-        if case .nativeCommand = f.action {
-            isNativeCmd = true
-        } else {
-            isNativeCmd = false
+        if case .nativeCommand = f.action, !isAllowedCommand(f) {
+            f.isBlockedBySafety = true
+            f.warnings.append("Неподдерживаемая команда или цель.")
         }
-
-        if !isNativeCmd {
+        if !isSnapshotCommand(f) {
             let check = isPathSafeToMutate(f.path)
             if !check.safe {
                 f.isBlockedBySafety = true
                 f.isSelected = false
-                f.risk = .personal
-                if let reason = check.reason {
-                    f.warnings.append("Заблокировано SafetyGuard: \(reason)")
-                }
-                return f
+                // Keep the classification of an unavailable preview separate from execution eligibility.
+                if f.scannedIdentity != nil || matchStopList(f.path) != nil { f.risk = .personal }
+                if let reason = check.reason { f.warnings.append("Заблокировано SafetyGuard: \(reason)") }
             }
+        }
+
+        if case .launchdBootoutAndTrash(_, let plist) = f.action, plist != f.path {
+            f.isBlockedBySafety = true
+            f.warnings.append("Путь агента не совпадает с проверенным путём.")
         }
 
         // 2. LLM Risk Cap: AI-only findings can NEVER be Risk A or auto-selected
@@ -142,6 +183,10 @@ public struct SafetyGuard: Sendable {
             f.warnings.append("Используется запущенным процессом (\(procs)) — закройте приложение перед очисткой.")
         }
 
+        if f.risk == .personal || f.isBlockedBySafety {
+            f.isBlockedBySafety = true
+            f.isSelected = false
+        }
         return f
     }
 }

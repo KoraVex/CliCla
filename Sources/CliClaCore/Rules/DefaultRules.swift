@@ -36,25 +36,58 @@ public struct CleanupRule: Codable, Sendable, Identifiable {
 }
 
 public enum DefaultRules {
-    public static func loadRules(customJSONPath: String? = nil) -> [CleanupRule] {
+    public static func loadRules(customJSONPath: String? = nil, cacheScan: Bool = false) -> [CleanupRule] {
         if let customJSONPath,
            let data = FileManager.default.contents(atPath: customJSONPath),
            let decoded = try? JSONDecoder().decode([CleanupRule].self, from: data),
            !decoded.isEmpty {
-            return decoded
+            return constrained(decoded, cacheScan: cacheScan)
         }
 
         let defaultOverride = "\(NSHomeDirectory())/Library/Application Support/CliCla/rules.json"
         if let data = FileManager.default.contents(atPath: defaultOverride),
            let decoded = try? JSONDecoder().decode([CleanupRule].self, from: data),
            !decoded.isEmpty {
-            return decoded
+            return constrained(decoded, cacheScan: cacheScan)
         }
 
         return builtInRules
     }
 
+    /// Legacy exports contain a complete snapshot. Keep custom thresholds and text,
+    /// but never silently add new automatic actions or weaken shipped protections.
+    static func constrained(_ rules: [CleanupRule], cacheScan: Bool = false) -> [CleanupRule] {
+        let defaults = Dictionary(uniqueKeysWithValues: builtInRules.map { ($0.relativePath, $0) })
+        var seen = Set<String>()
+        var result: [CleanupRule] = []
+        for rule in rules {
+            let path = rule.relativePath
+            guard !path.isEmpty, !path.utf8.contains(0),
+                  !path.split(separator: "/", omittingEmptySubsequences: false).contains(where: {
+                      $0.isEmpty || $0 == "." || $0 == ".."
+                  }), seen.insert(path).inserted else { continue }
+            let original = defaults[path]
+            result.append(CleanupRule(
+                id: rule.id, relativePath: path, displayName: rule.displayName, category: rule.category,
+                risk: max(rule.risk, original?.risk ?? .review), explanation: rule.explanation,
+                consequence: rule.consequence,
+                preferDirectUnlink: rule.preferDirectUnlink && original?.preferDirectUnlink == true,
+                minBytes: max(0, rule.minBytes)))
+        }
+        result += builtInRules.filter { $0.risk != .safe && !seen.contains($0.relativePath) }
+        for rule in CacheCatalog.rules where rule.risk == .safe && !seen.contains(rule.relativePath) {
+            result.append(cacheScan ? rule : CacheCatalog.manual(rule))
+        }
+        return result
+    }
+
     public static let builtInRules: [CleanupRule] = [
+        CleanupRule(
+            id: "cache.npx", relativePath: ".npm/_npx", displayName: "Временные пакеты npx",
+            category: "Инструменты разработки", risk: .review,
+            explanation: "Зависимости команд npx. Проверьте незавершённые задачи и доступность пакетов.",
+            consequence: "Потребуется повторная загрузка. Локальные изменения могут быть утрачены."
+        ),
         // --- Risk A: 100% Regenerable Dev & AI Caches ---
         CleanupRule(
             id: "cache.puppeteer",
@@ -81,7 +114,7 @@ public enum DefaultRules {
             relativePath: ".cache/huggingface",
             displayName: "Кэш моделей HuggingFace",
             category: "AI и Dev кэши",
-            risk: .safe,
+            risk: .personal,
             explanation: "Закэшированные веса и токенизаторы моделей HuggingFace.",
             consequence: "Модели скачаются повторно при обращении.",
             preferDirectUnlink: true
@@ -262,7 +295,7 @@ public enum DefaultRules {
             relativePath: "Library/Developer/Xcode/Archives",
             displayName: "Архивы сборок Xcode (.xcarchive)",
             category: "Xcode / Разработка",
-            risk: .review,
+            risk: .personal,
             explanation: "Старые релизные архивы приложений Xcode и dSYM-символы.",
             consequence: "Удалятся старые архивы сборок; проверьте, нужны ли dSYM для краш-репортов."
         ),
@@ -280,7 +313,7 @@ public enum DefaultRules {
             relativePath: "Library/Android/sdk",
             displayName: "Android SDK и эмуляторы",
             category: "Инструменты разработки",
-            risk: .review,
+            risk: .personal,
             explanation: "Платформы, NDK и образы Android-эмуляторов.",
             consequence: "Удаляйте только если не разрабатываете под Android."
         ),
@@ -307,7 +340,7 @@ public enum DefaultRules {
             relativePath: ".cache/codex-runtimes",
             displayName: "Рантаймы Codex",
             category: "VM и AI-рантаймы",
-            risk: .review,
+            risk: .personal,
             explanation: "Закэшированные среды выполнения Codex.",
             consequence: "Перекачаются при повторном использовании."
         ),
@@ -334,7 +367,7 @@ public enum DefaultRules {
             relativePath: "Library/Arduino15/packages/esp32",
             displayName: "SDK для ESP32 (Arduino)",
             category: "Инструменты разработки",
-            risk: .review,
+            risk: .personal,
             explanation: "Установленный компилятор и SDK для микроконтроллеров ESP32.",
             consequence: "Если вы прошиваете ESP32 — оставьте; иначе можно удалить и переустановить позже."
         ),
@@ -491,9 +524,9 @@ public enum DefaultRules {
             relativePath: "Library/Application Support/MobileSync/Backup",
             displayName: "Локальные резервные копии iPhone/iPad",
             category: "Резервные копии",
-            risk: .review,
+            risk: .personal,
             explanation: "Полные локальные бэкапы iOS-устройств через Finder/iTunes.",
-            consequence: "Удаляйте только если есть актуальный бэкап в iCloud или на внешнем диске."
+            consequence: "Управляйте резервными копиями через Finder."
         )
-    ]
+    ] + CacheCatalog.rules
 }

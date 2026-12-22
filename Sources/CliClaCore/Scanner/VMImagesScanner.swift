@@ -15,6 +15,7 @@ public struct VMImageRecord: Identifiable, Codable, Sendable, Hashable {
     public var id: String { path }
     public let name: String
     public let hypervisor: VMHypervisor
+    public let scannedIdentity: FileIdentity?
     public let path: String
     public let allocatedBytes: Int64
     public let activeProcesses: [String]
@@ -30,6 +31,7 @@ public struct VMImageRecord: Identifiable, Codable, Sendable, Hashable {
     ) {
         self.name = name
         self.hypervisor = hypervisor
+        self.scannedIdentity = FileIdentity(path: path)
         self.path = path
         self.allocatedBytes = allocatedBytes
         self.activeProcesses = activeProcesses
@@ -116,6 +118,6 @@ public final class VMImagesScanner: Sendable {
             context: EnrichmentContext(openByProcesses: vm.activeProcesses),
             warnings: warnings,
             isSelected: false
-        )
+        ).matchingSnapshot(vm.scannedIdentity)
     }
 }

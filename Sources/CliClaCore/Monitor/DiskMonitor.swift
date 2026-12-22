@@ -64,7 +64,7 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
 }
 
 /// Ultra-lightweight background disk watcher (NO FSEvents storm).
-/// Samples volume capacity periodically via URLResourceValues; ONLY runs a targeted diff-scan
+/// Samples volume capacity periodically via statfs; ONLY runs a targeted diff-scan
 /// against the SQLite snapshot cache when free space drops past the configured threshold.
 public actor DiskMonitor {
     private let metricsCollector: SystemMetricsCollector
@@ -97,9 +97,9 @@ public actor DiskMonitor {
 
         monitorTask = Task {
             // Take initial baseline sample immediately without triggering an alert
-            let initial = metricsCollector.collectVolumeMetrics()
-            self.lastSampledAvailableBytes = initial.availableBytes
-            self.lastMeasuredAvailableBytes = initial.availableBytes
+            let initial = metricsCollector.availableBytes()
+            self.lastSampledAvailableBytes = initial
+            self.lastMeasuredAvailableBytes = initial
             self.lastCheckTime = Date()
 
             while !Task.isCancelled {
@@ -123,36 +123,37 @@ public actor DiskMonitor {
         settings: MonitorSettings,
         roots: [String] = CliClaOrchestrator.defaultScanRoots
     ) async -> MonitorAlert? {
-        let current = metricsCollector.collectVolumeMetrics()
+        guard let current = metricsCollector.availableBytes() else { return nil }
         let now = Date()
         self.lastCheckTime = now
-        self.lastMeasuredAvailableBytes = current.availableBytes
+        self.lastMeasuredAvailableBytes = current
 
-        let previous = lastSampledAvailableBytes ?? current.availableBytes
-        self.lastSampledAvailableBytes = current.availableBytes
+        let previous = lastSampledAvailableBytes ?? current
+        self.lastSampledAvailableBytes = current
 
-        let dropBytes = max(0, previous - current.availableBytes)
+        let dropBytes = max(0, previous - current)
         let dropThresholdBytes = Int64(settings.dropThresholdMB) * 1024 * 1024
         let lowSpaceBytes = Int64(settings.lowSpaceWarningGB) * 1024 * 1024 * 1024
 
-        guard dropBytes >= dropThresholdBytes || current.availableBytes < lowSpaceBytes else {
+        let crossedLowSpace = previous >= lowSpaceBytes && current < lowSpaceBytes
+        guard dropBytes > 0, dropBytes >= dropThresholdBytes || crossedLowSpace else {
             return nil
         }
 
         let growers = await computeGrowthDiff(roots: roots)
         let summary: String
         if let top = growers.first {
-            summary = "Папка \(top.name) выросла на +\(ByteFormat.string(top.deltaBytes)) (свободно \(ByteFormat.string(current.availableBytes)))."
+            summary = "Папка \(top.name) выросла на +\(ByteFormat.string(top.deltaBytes)) (свободно \(ByteFormat.string(current)))."
         } else if dropBytes >= dropThresholdBytes {
-            summary = "Свободное место уменьшилось на \(ByteFormat.string(dropBytes)) (осталось \(ByteFormat.string(current.availableBytes)))."
+            summary = "Свободное место уменьшилось на \(ByteFormat.string(dropBytes)) (осталось \(ByteFormat.string(current)))."
         } else {
-            summary = "Мало свободного места на диске: осталось \(ByteFormat.string(current.availableBytes))."
+            summary = "Мало свободного места на диске: осталось \(ByteFormat.string(current))."
         }
 
         let alert = MonitorAlert(
             timestamp: now,
             freeSpaceDropBytes: dropBytes,
-            currentAvailableBytes: current.availableBytes,
+            currentAvailableBytes: current,
             topGrowers: growers,
             summary: summary
         )

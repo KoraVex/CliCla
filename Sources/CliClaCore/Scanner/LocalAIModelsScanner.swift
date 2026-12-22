@@ -12,6 +12,7 @@ public struct LocalAIModelRecord: Identifiable, Codable, Sendable, Hashable {
     public var id: String { "\(runtime.rawValue)::\(path)::\(name)" }
     public let name: String
     public let runtime: LocalAIRuntime
+    public let scannedIdentity: FileIdentity?
     public let path: String
     public let allocatedBytes: Int64
     public let ollamaModelTag: String?
@@ -25,6 +26,7 @@ public struct LocalAIModelRecord: Identifiable, Codable, Sendable, Hashable {
     ) {
         self.name = name
         self.runtime = runtime
+        self.scannedIdentity = FileIdentity(path: path)
         self.path = path
         self.allocatedBytes = allocatedBytes
         self.ollamaModelTag = ollamaModelTag
@@ -63,7 +65,7 @@ public final class LocalAIModelsScanner: Sendable {
                 consequence: "Удаляется штатной командой `ollama rm \(tag)`. Можно перекачать через `ollama pull`.",
                 action: .nativeCommand(executable: bin, arguments: ["rm", tag], displayCommand: "ollama rm \(tag)"),
                 isSelected: false
-            )
+            ).matchingSnapshot(model.scannedIdentity)
         }
 
         return Finding(
@@ -77,7 +79,7 @@ public final class LocalAIModelsScanner: Sendable {
             consequence: "Модель будет перенесена в Корзину (можно восстановить или скачать заново).",
             action: .moveToTrash,
             isSelected: false
-        )
+        ).matchingSnapshot(model.scannedIdentity)
     }
 
     private func scanOllamaModels(homeDirectory: String) -> [LocalAIModelRecord] {

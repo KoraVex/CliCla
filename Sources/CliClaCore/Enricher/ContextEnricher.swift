@@ -13,10 +13,16 @@ public final class ContextEnricher: Sendable {
         public let openPaths: [(path: String, processName: String)]
 
         public func processesUsing(prefix: String) -> [String] {
-            let normalized = prefix.hasSuffix("/") ? prefix : prefix + "/"
+            // libproc reports canonical paths, including /private/var and /private/tmp.
+            var canonical = prefix
+            if let resolved = realpath(prefix, nil) {
+                canonical = String(cString: resolved)
+                free(resolved)
+            }
+            let normalized = canonical.hasSuffix("/") ? canonical : canonical + "/"
             var names = Set<String>()
             for entry in openPaths {
-                if entry.path == prefix || entry.path.hasPrefix(normalized) {
+                if entry.path == canonical || entry.path.hasPrefix(normalized) {
                     names.insert(entry.processName)
                 }
             }
@@ -31,8 +37,9 @@ public final class ContextEnricher: Sendable {
         guard estimatedCount > 0 else { return OpenFilesSnapshot(openPaths: []) }
 
         var pids = [pid_t](repeating: 0, count: Int(estimatedCount) * 2)
-        let bytesReturned = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        let pidCount = Int(bytesReturned) / MemoryLayout<pid_t>.size
+        let returnedCount = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        // proc_listallpids returns a PID count, unlike PROC_PIDLISTFDS below.
+        let pidCount = min(Int(returnedCount), pids.count)
         guard pidCount > 0 else { return OpenFilesSnapshot(openPaths: []) }
 
         var results: [(String, String)] = []
@@ -58,7 +65,8 @@ public final class ContextEnricher: Sendable {
             let fdCount = Int(fdBufSize) / fdInfoSize
             var fdInfos = [proc_fdinfo](repeating: proc_fdinfo(), count: fdCount)
             let actualBytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fdInfos, fdBufSize)
-            let actualCount = Int(actualBytes) / fdInfoSize
+            guard actualBytes > 0 else { continue }
+            let actualCount = min(Int(actualBytes) / fdInfoSize, fdCount)
 
             for j in 0..<actualCount {
                 let fdInfo = fdInfos[j]
@@ -101,22 +109,19 @@ public final class ContextEnricher: Sendable {
                 hasGit = true
                 let statusRes = ShellRunner.run(
                     executable: "/usr/bin/git",
-                    arguments: ["-C", node.path, "status", "--porcelain"],
+                    arguments: ["--no-optional-locks", "-C", node.path, "status", "--porcelain"],
                     timeoutSeconds: 3
                 )
-                if statusRes.exitCode == 0 && !statusRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if statusRes.exitCode != 0 || !statusRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     isDirty = true
                 }
                 let unpushedRes = ShellRunner.run(
                     executable: "/usr/bin/git",
-                    arguments: ["-C", node.path, "rev-list", "--count", "@{u}..HEAD"],
+                    arguments: ["-C", node.path, "rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"],
                     timeoutSeconds: 3
                 )
-                if unpushedRes.exitCode == 0,
-                   let count = Int(unpushedRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines)),
-                   count > 0 {
-                    hasUnpushed = true
-                }
+                let count = Int(unpushedRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
+                hasUnpushed = unpushedRes.exitCode != 0 || count != 0
             }
         }
 
@@ -134,5 +139,34 @@ public final class ContextEnricher: Sendable {
             isEmptyDirectory: isEmpty,
             topExtensions: Array(extensions)
         )
+    }
+}
+
+extension ContextEnricher {
+    /// An artifact can be inside a nested package or a worktree (.git is a file).
+    /// Only ignored outputs of a clean, published checkout may be reviewed.
+    static func protectedByRepository(_ path: String) -> Bool {
+        var parent = (path as NSString).deletingLastPathComponent
+        while !parent.isEmpty && parent != "/" {
+            var info = stat()
+            if lstat(parent + "/.git", &info) == 0 {
+                guard info.st_mode & S_IFMT == S_IFDIR || info.st_mode & S_IFMT == S_IFREG else { return true }
+                let base = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-C", parent]
+                func git(_ args: [String]) -> ShellOutput {
+                    ShellRunner.run(executable: "/usr/bin/git", arguments: base + args, timeoutSeconds: 3)
+                }
+                let relative = String(path.dropFirst(parent.count + 1))
+                guard git(["check-ignore", "-q", "--", relative]).exitCode == 0 else { return true }
+                let tracked = git(["ls-files", "--", relative])
+                guard tracked.exitCode == 0, tracked.stdout.isEmpty else { return true }
+                let status = git(["status", "--porcelain"])
+                guard status.exitCode == 0, status.stdout.isEmpty else { return true }
+                let unpublished = git(["rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"])
+                return unpublished.exitCode != 0 || unpublished.stdout.trimmingCharacters(in: .whitespacesAndNewlines) != "0"
+            }
+            if errno != ENOENT { return true }
+            parent = (parent as NSString).deletingLastPathComponent
+        }
+        return false
     }
 }

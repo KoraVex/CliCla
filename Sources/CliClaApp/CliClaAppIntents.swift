@@ -40,7 +40,7 @@ struct CliClaShortcutsProvider: AppShortcutsProvider {
                 "Scan disk with \(.applicationName)"
             ],
             shortTitle: "Check Disk Space",
-            systemImageName: "sparkles.rectangle.stack"
+            systemImageName: "internaldrive"
         )
         AppShortcut(
             intent: OpenCliClaIntent(),

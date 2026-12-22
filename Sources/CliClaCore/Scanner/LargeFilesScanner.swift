@@ -9,6 +9,7 @@ public enum LargeFileCategory: String, Codable, Sendable, CaseIterable, Identifi
     case document
     case audio
     case image
+    case database, executable
     case other
 
     public var id: String { rawValue }
@@ -22,35 +23,44 @@ public enum LargeFileCategory: String, Codable, Sendable, CaseIterable, Identifi
         case .document: return "doc.richtext"
         case .audio: return "waveform"
         case .image: return "photo"
+        case .database: return "cylinder"
+        case .executable: return "terminal"
         case .other: return "doc"
         }
     }
 
-    public static func classify(fileName: String) -> LargeFileCategory {
+    public static func classify(fileName: String, executable: Bool = false) -> LargeFileCategory {
         let ext = (fileName as NSString).pathExtension.lowercased()
         switch ext {
         case "mp4", "mov", "mkv", "avi", "webm", "m4v", "prores", "mts":
             return .video
-        case "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst":
+        case "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst", "apkg", "colpkg":
             return .archive
         case "dmg", "iso", "pkg", "img", "sparseimage", "sparsebundle", "cdr":
             return .diskImage
-        case "gguf", "safetensors", "bin", "onnx", "pt", "pth", "ckpt", "vmdk", "qcow2", "vdi", "utm", "pvm", "hdd":
+        case "gguf", "safetensors", "onnx", "pt", "pth", "ckpt", "vmdk", "qcow2", "vdi", "utm", "pvm", "hdd":
             return .vmOrModel
-        case "pdf", "psd", "ai", "sketch", "fig", "key", "pptx", "xlsx", "docx", "csv", "parquet", "sqlite", "db":
+        case "pdf", "psd", "ai", "sketch", "fig", "key", "pptx", "xlsx", "docx", "csv", "parquet":
             return .document
         case "wav", "flac", "aiff", "mp3", "m4a", "aac", "ogg":
             return .audio
         case "raw", "dng", "cr2", "nef", "arw", "tiff", "tif", "png", "jpg", "jpeg", "heic", "webp":
             return .image
+        case "db", "sqlite", "sqlite3", "mdb", "db3":
+            return .database
+        case "bin" where fileName.lowercased().contains(".mlmodelc/"):
+            return .vmOrModel
+        case "dylib", "so", "exe", "node":
+            return .executable
         default:
-            return .other
+            return executable ? .executable : .other
         }
     }
 }
 
 public struct LargeFileRecord: Identifiable, Codable, Sendable, Hashable {
     public var id: String { path }
+    public let scannedIdentity: FileIdentity?
     public let path: String
     public let name: String
     public let allocatedBytes: Int64
@@ -73,6 +83,7 @@ public struct LargeFileRecord: Identifiable, Codable, Sendable, Hashable {
         category: LargeFileCategory,
         isICloudFile: Bool = false
     ) {
+        self.scannedIdentity = FileIdentity(path: path)
         self.path = path
         self.name = name
         self.allocatedBytes = allocatedBytes
@@ -162,6 +173,9 @@ public final class LargeFilesScanner: Sendable {
     /// Frees local disk space for an iCloud Drive file while keeping it safely in iCloud
     /// (identical to Finder's "Remove Download").
     public func evictICloudDownload(path: String) -> (Bool, String) {
+        guard SafetyGuard().isPathSafeToMutate(path).safe, FileManager.default.fileExists(atPath: path) else {
+            return (false, "Путь защищён или недоступен.")
+        }
         let url = URL(fileURLWithPath: path)
         do {
             try FileManager.default.evictUbiquitousItem(at: url)
@@ -183,7 +197,7 @@ public final class LargeFilesScanner: Sendable {
             consequence: "Будет перенесён в Корзину (можно восстановить).",
             action: .moveToTrash,
             isSelected: false
-        )
+        ).matchingSnapshot(record.scannedIdentity)
     }
 
     private func scanSingleRoot(_ rootPath: String, minBytes: Int64, maxDepth: Int) -> [LargeFileRecord] {
@@ -270,7 +284,7 @@ public final class LargeFilesScanner: Sendable {
                                     allocatedBytes: allocSize,
                                     lastModified: modDate,
                                     lastAccessed: accDate,
-                                    category: LargeFileCategory.classify(fileName: name),
+                                    category: LargeFileCategory.classify(fileName: fullPath, executable: access(fullPath, X_OK) == 0),
                                     isICloudFile: isCloud
                                 )
                             )

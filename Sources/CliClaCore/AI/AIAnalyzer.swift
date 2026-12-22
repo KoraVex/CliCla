@@ -1,31 +1,32 @@
 import Foundation
+import CryptoKit
 
-/// Hybrid AI gray-zone classifier with SQLite verdict caching.
-/// Supports OpenAI / OpenRouter / Ollama / LM Studio (OpenAI-compatible), Anthropic, and Gemini.
-/// Note: SafetyGuard ALWAYS caps `.aiEstimate` verdicts at Risk B (`review`).
 public final class AIAnalyzer: Sendable {
     private let cacheStore: ScanCacheStore
+    private let client: AIProviderClient
 
-    public init(cacheStore: ScanCacheStore = ScanCacheStore()) {
+    public convenience init(cacheStore: ScanCacheStore = ScanCacheStore()) {
+        self.init(cacheStore: cacheStore, client: AIProviderClient())
+    }
+
+    init(cacheStore: ScanCacheStore, client: AIProviderClient) {
         self.cacheStore = cacheStore
+        self.client = client
     }
 
     public enum AIError: Error, LocalizedError {
-        case disabledOrMissingKey
-        case invalidEndpoint
-        case httpError(Int, String)
-        case invalidResponseFormat(String)
+        case disabledOrMissingKey, invalidEndpoint, invalidModel, invalidResponse, http(Int)
 
         public var errorDescription: String? {
             switch self {
-            case .disabledOrMissingKey:
-                return "AI-анализ выключен или не задан API-ключ."
-            case .invalidEndpoint:
-                return "Некорректный URL AI-эндпоинта."
-            case .httpError(let code, let body):
-                return "HTTP \(code): \(body.prefix(240))"
-            case .invalidResponseFormat(let msg):
-                return "Не удалось разобрать JSON-ответ AI: \(msg)"
+            case .disabledOrMissingKey: return "Включите AI и проверьте API-ключ."
+            case .invalidEndpoint: return "Проверьте адрес провайдера. Локальный сервер должен работать на этом Mac."
+            case .invalidModel: return "Укажите корректное имя модели."
+            case .invalidResponse: return "Неполный или некорректный ответ AI. Результаты не применены."
+            case .http(401), .http(403): return "Провайдер отклонил API-ключ или доступ к модели."
+            case .http(404): return "Проверьте модель и адрес API."
+            case .http(429): return "Достигнут лимит запросов или оплаты. Повторите позже."
+            case .http(let code): return "Ошибка провайдера AI (HTTP \(code))."
             }
         }
     }
@@ -37,62 +38,66 @@ public final class AIAnalyzer: Sendable {
         config: AIConfig
     ) async throws -> [Finding] {
         guard !payload.items.isEmpty else { return [] }
-
-        var cachedVerdicts: [String: AIVerdict] = [:]
-        var uncachedItems: [SanitizedGrayZoneItem] = []
-
-        for item in payload.items {
-            if let cached = await cacheStore.cachedAIVerdict(for: item.sanitizedPath) {
-                cachedVerdicts[item.itemId] = cached
-            } else {
-                uncachedItems.append(item)
+        let request = try client.request(json: payload.exactJSONString, config: config)
+        let ids = payload.items.map(\.itemId)
+        // A cache hit must cover the entire inspected batch under the same prompt and model.
+        let scope = try JSONEncoder().encode([config.provider.rawValue, config.endpointURL, config.model,
+                                              AIProviderClient.prompt(for: config), payload.exactJSONString])
+        let digest = SHA256.hash(data: scope).map { String(format: "%02x", $0) }.joined()
+        var verdicts: [AIVerdict] = []
+        for id in ids {
+            guard let cached = await cacheStore.cachedAIVerdict(for: digest + id, itemID: id),
+                  valid(cached) else { break }
+            verdicts.append(cached)
+        }
+        if verdicts.count != ids.count {
+            verdicts = try await fetch(request, ids: ids, provider: config.provider)
+            for verdict in verdicts {
+                await cacheStore.cacheAIVerdict(sanitizedPath: digest + verdict.itemId, verdict: verdict)
             }
         }
+        return mapVerdictsToFindings(verdicts: verdicts, payload: payload,
+                                     nodesByPath: nodesByPath, contextsByPath: contextsByPath)
+    }
 
-        var freshVerdicts: [AIVerdict] = []
-        if !uncachedItems.isEmpty {
-            guard config.isEnabled else {
-                // Return cached-only findings if AI is disabled
-                return mapVerdictsToFindings(
-                    verdicts: Array(cachedVerdicts.values),
-                    payload: payload,
-                    nodesByPath: nodesByPath,
-                    contextsByPath: contextsByPath
-                )
-            }
-            if config.provider != .localEndpoint && config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw AIError.disabledOrMissingKey
-            }
+    public func checkConnection(config: AIConfig) async throws {
+        let sample = #"[{"itemId":"gz_001","sanitizedPath":"<PROJECT_DIR>/node_modules","sizeMB":100,"fileCount":600,"daysSinceModified":30,"topChildren":[],"reproducible":true,"inCacheTree":false,"recentlyModified":false,"isOpenByProcess":false,"hasGitRepo":false}]"#
+        let request = try client.request(json: sample, config: config)
+        _ = try await fetch(request, ids: ["gz_001"], provider: config.provider)
+    }
 
-            // Send the exact JSON string for uncached items (or full payload if none cached)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            let requestJSON: String
-            if uncachedItems.count == payload.items.count {
-                requestJSON = payload.exactJSONString
-            } else {
-                let data = (try? encoder.encode(uncachedItems)) ?? Data("[]".utf8)
-                requestJSON = String(data: data, encoding: .utf8) ?? "[]"
-            }
-
-            freshVerdicts = try await callProvider(jsonPayload: requestJSON, config: config)
-
-            // Persist fresh verdicts into SQLite cache so future scans cost 0 tokens
-            let itemById = Dictionary(uniqueKeysWithValues: payload.items.map { ($0.itemId, $0) })
-            for verdict in freshVerdicts {
-                if let item = itemById[verdict.itemId] {
-                    await cacheStore.cacheAIVerdict(sanitizedPath: item.sanitizedPath, verdict: verdict)
-                }
-            }
+    private func fetch(_ request: URLRequest, ids: [String], provider: AIProviderKind) async throws -> [AIVerdict] {
+        let text = try await client.send(request, provider: provider)
+        let verdicts = try parseVerdictsJSON(from: text)
+        guard verdicts.count == ids.count, Set(verdicts.map(\.itemId)) == Set(ids) else {
+            throw AIError.invalidResponse
         }
+        return verdicts
+    }
 
-        let allVerdicts = Array(cachedVerdicts.values) + freshVerdicts
-        return mapVerdictsToFindings(
-            verdicts: allVerdicts,
-            payload: payload,
-            nodesByPath: nodesByPath,
-            contextsByPath: contextsByPath
-        )
+    private func valid(_ verdict: AIVerdict) -> Bool {
+        let fields = [verdict.category, verdict.explanation, verdict.consequence]
+        return ["B", "C"].contains(verdict.suggestedRisk)
+            && ["trash", "keep"].contains(verdict.recommendedAction)
+            && !(verdict.suggestedRisk == "C" && verdict.recommendedAction == "trash")
+            && verdict.category.count <= 80
+            && fields.allSatisfy {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 500
+                    && $0.rangeOfCharacter(from: .controlCharacters) == nil
+            }
+    }
+
+    public func parseVerdictsJSON(from rawText: String) throws -> [AIVerdict] {
+        var text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fence = String(repeating: "\u{60}", count: 3)
+        if text.hasPrefix(fence), text.hasSuffix(fence), let line = text.firstIndex(of: "\n"),
+           [fence, fence + "json"].contains(String(text[..<line])) {
+            text = String(text[line...].dropLast(3))
+        }
+        guard let values = try? JSONDecoder().decode([AIVerdict].self, from: Data(text.utf8)),
+              !values.isEmpty, values.allSatisfy(valid), Set(values.map(\.itemId)).count == values.count
+        else { throw AIError.invalidResponse }
+        return values
     }
 
     private func mapVerdictsToFindings(
@@ -107,9 +112,12 @@ public final class AIAnalyzer: Sendable {
                   let node = nodesByPath[origPath] else { continue }
 
             let rawRisk = verdict.suggestedRisk.uppercased()
-            // Even before SafetyGuard runs, never trust AI to set Risk A directly.
-            let mappedRisk: RiskLevel = (rawRisk == "C") ? .personal : .review
             let ctx = contextsByPath[origPath] ?? .empty
+            let inspected = payload.items.first { $0.itemId == verdict.itemId }
+            let keep = rawRisk == "C" || verdict.recommendedAction == "keep"
+                || inspected?.reproducible != true || !LocalEvidence(node, context: ctx).reproducible
+            let mappedRisk: RiskLevel = keep ? .personal : .review
+            let veto = keep && verdict.recommendedAction == "trash"
 
             findings.append(
                 Finding(
@@ -120,165 +128,16 @@ public final class AIAnalyzer: Sendable {
                     isApproximateSize: node.hasHardlinksDeduplicated,
                     risk: mappedRisk,
                     source: .aiEstimate,
-                    explanation: verdict.explanation,
-                    consequence: verdict.consequence,
+                    explanation: veto ? "Локальная проверка не подтвердила возможность восстановления данных." : verdict.explanation,
+                    consequence: veto ? "Возможна потеря уникальных файлов. Удаление заблокировано." : verdict.consequence,
                     action: .moveToTrash,
                     context: ctx,
-                    warnings: ["AI-оценка: проверьте перед удалением (автовыбор отключён)."],
-                    isSelected: false
-                )
+                    warnings: keep ? ["Сохранить. Очистка заблокирована."] : ["AI-оценка: проверьте перед удалением (автовыбор отключён)."],
+                    isSelected: false, isBlockedBySafety: keep
+                ).matchingSnapshot(node.scannedIdentity)
             )
         }
         return findings
     }
 
-    private func systemPrompt() -> String {
-        """
-        You are a macOS systems engineer auditing unknown ("gray zone") folders on a developer's Mac.
-        For each JSON item in the input array, classify what the folder likely is and whether deleting it is safe.
-        Respond ONLY with a valid JSON array of objects matching this exact schema (no markdown fences):
-        [
-          {
-            "itemId": "gz_001",
-            "suggestedRisk": "B" or "C",
-            "category": "short Russian category",
-            "explanation": "1 concise sentence in Russian explaining what this folder is",
-            "consequence": "1 concise sentence in Russian explaining what happens if deleted",
-            "recommendedAction": "trash" or "keep"
-          }
-        ]
-        Rules:
-        - NEVER suggest deleting personal data, source code repos, databases, or credentials (use "C" and "keep").
-        - For VM bundles, build caches, toolchains, or runtime caches, use "B" and explain clearly that it may re-download.
-        """
-    }
-
-    private func callProvider(jsonPayload: String, config: AIConfig) async throws -> [AIVerdict] {
-        switch config.provider {
-        case .openAI, .openRouter, .localEndpoint:
-            return try await callOpenAICompatible(jsonPayload: jsonPayload, config: config)
-        case .anthropic:
-            return try await callAnthropic(jsonPayload: jsonPayload, config: config)
-        case .gemini:
-            return try await callGemini(jsonPayload: jsonPayload, config: config)
-        }
-    }
-
-    private func callOpenAICompatible(jsonPayload: String, config: AIConfig) async throws -> [AIVerdict] {
-        guard let url = URL(string: config.endpointURL) else { throw AIError.invalidEndpoint }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !config.apiKey.isEmpty {
-            req.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
-        }
-
-        let body: [String: Any] = [
-            "model": config.model,
-            "temperature": 0.1,
-            "messages": [
-                ["role": "system", "content": systemPrompt()],
-                ["role": "user", "content": jsonPayload]
-            ]
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await URLSession.shared.data(for: req)
-        try validateHTTP(response: response, data: data)
-
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = root["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            throw AIError.invalidResponseFormat("Missing choices[0].message.content")
-        }
-        return try parseVerdictsJSON(from: content)
-    }
-
-    private func callAnthropic(jsonPayload: String, config: AIConfig) async throws -> [AIVerdict] {
-        guard let url = URL(string: config.endpointURL) else { throw AIError.invalidEndpoint }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(config.apiKey, forHTTPHeaderField: "x-api-key")
-        req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-
-        let body: [String: Any] = [
-            "model": config.model,
-            "max_tokens": 4096,
-            "system": systemPrompt(),
-            "messages": [
-                ["role": "user", "content": jsonPayload]
-            ]
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await URLSession.shared.data(for: req)
-        try validateHTTP(response: response, data: data)
-
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let content = root["content"] as? [[String: Any]],
-              let text = content.first?["text"] as? String else {
-            throw AIError.invalidResponseFormat("Missing content[0].text")
-        }
-        return try parseVerdictsJSON(from: text)
-    }
-
-    private func callGemini(jsonPayload: String, config: AIConfig) async throws -> [AIVerdict] {
-        let base = config.endpointURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(base)/\(config.model):generateContent?key=\(config.apiKey)") else {
-            throw AIError.invalidEndpoint
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-        let body: [String: Any] = [
-            "systemInstruction": [
-                "parts": [["text": systemPrompt()]]
-            ],
-            "contents": [
-                ["role": "user", "parts": [["text": jsonPayload]]]
-            ],
-            "generationConfig": [
-                "temperature": 0.1,
-                "responseMimeType": "application/json"
-            ]
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await URLSession.shared.data(for: req)
-        try validateHTTP(response: response, data: data)
-
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let candidates = root["candidates"] as? [[String: Any]],
-              let content = candidates.first?["content"] as? [String: Any],
-              let parts = content["parts"] as? [[String: Any]],
-              let text = parts.first?["text"] as? String else {
-            throw AIError.invalidResponseFormat("Missing candidates[0].content.parts[0].text")
-        }
-        return try parseVerdictsJSON(from: text)
-    }
-
-    private func validateHTTP(response: URLResponse, data: Data) throws {
-        guard let http = response as? HTTPURLResponse else { return }
-        guard (200...299).contains(http.statusCode) else {
-            let body = String(data: data, encoding: .utf8) ?? ""
-            throw AIError.httpError(http.statusCode, body)
-        }
-    }
-
-    public func parseVerdictsJSON(from rawText: String) throws -> [AIVerdict] {
-        // Strip optional ```json ... ``` fences
-        var cleaned = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let startIdx = cleaned.firstIndex(of: "["),
-           let endIdx = cleaned.lastIndex(of: "]"),
-           startIdx <= endIdx {
-            cleaned = String(cleaned[startIdx...endIdx])
-        }
-        guard let data = cleaned.data(using: .utf8) else {
-            throw AIError.invalidResponseFormat("Non-UTF8 output")
-        }
-        return try JSONDecoder().decode([AIVerdict].self, from: data)
-    }
 }

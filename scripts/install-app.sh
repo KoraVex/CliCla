@@ -35,25 +35,23 @@ API_JSON="$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.git
 ZIP_URL="$(printf '%s' "${API_JSON}" | grep -oE 'https://[^"]+\.zip' | head -n 1 || true)"
 SHA_URL="$(printf '%s' "${API_JSON}" | grep -oE 'https://[^"]+\.zip\.sha256' | head -n 1 || true)"
 
-if [[ -z "${ZIP_URL}" ]]; then
-    echo "[!] No .zip release asset found in ${REPO}." >&2
+if [[ -z "${ZIP_URL}" || -z "${SHA_URL}" ]]; then
+    echo "[!] Missing .zip or .zip.sha256 release asset in ${REPO}." >&2
     exit 1
 fi
 
 echo "==> [2/4] Downloading ${ZIP_URL}..."
 curl -fsSL "${ZIP_URL}" -o "${TMP_DIR}/CliCla.zip"
 
-if [[ -n "${SHA_URL}" ]]; then
-    echo "==> [3/4] Verifying SHA-256 checksum..."
-    curl -fsSL "${SHA_URL}" -o "${TMP_DIR}/CliCla.zip.sha256"
-    EXPECTED="$(awk '{print $1}' "${TMP_DIR}/CliCla.zip.sha256" | tr -d '[:space:]')"
-    ACTUAL="$(shasum -a 256 "${TMP_DIR}/CliCla.zip" | awk '{print $1}')"
-    if [[ "${EXPECTED}" != "${ACTUAL}" ]]; then
-        echo "[!] SHA-256 mismatch! Expected ${EXPECTED}, got ${ACTUAL}." >&2
-        exit 1
-    fi
-    echo "    ✓ SHA-256 verified (${ACTUAL:0:12}...)"
+echo "==> [3/4] Verifying SHA-256 checksum..."
+curl -fsSL "${SHA_URL}" -o "${TMP_DIR}/CliCla.zip.sha256"
+EXPECTED="$(awk '{print $1}' "${TMP_DIR}/CliCla.zip.sha256" | tr -d '[:space:]')"
+ACTUAL="$(shasum -a 256 "${TMP_DIR}/CliCla.zip" | awk '{print $1}')"
+if [[ "${EXPECTED}" != "${ACTUAL}" ]]; then
+    echo "[!] SHA-256 mismatch! Expected ${EXPECTED}, got ${ACTUAL}." >&2
+    exit 1
 fi
+echo "    ✓ SHA-256 verified (${ACTUAL:0:12}...)"
 
 echo "==> [4/4] Extracting & installing atomically to ${TARGET_APP}..."
 ditto -x -k "${TMP_DIR}/CliCla.zip" "${TMP_DIR}/extracted"

@@ -11,97 +11,102 @@ struct LaunchAgentsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Агенты автозагрузки (~/Library/LaunchAgents)", "Launch Agents (~/Library/LaunchAgents)"))
-                        .font(.headline)
-                    Text(t(
-                        "Битые агенты (отсутствующий бинарник) подсвечиваются сверху. Выгрузка идёт через `launchctl bootout`.",
-                        "Broken agents (missing binary) are highlighted at the top. Unloading uses `launchctl bootout`."
-                    ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    Task { await vm.refreshLaunchAgents() }
-                } label: {
-                    Label(t("Обновить", "Refresh"), systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(.bordered)
-            }
-            .padding(16)
+        let brokenCount = vm.launchAgents.filter { !$0.programExists }.count
 
-            Divider()
+        VStack(spacing: 0) {
+            NeoPageHeader(
+                glyph: .bolt,
+                title: t("Автозагрузка", "Launch Agents"),
+                subtitle: t(
+                    "Пользовательские агенты в ~/Library/LaunchAgents. Битые агенты сверху; выгрузка через `launchctl bootout`.",
+                    "User agents in ~/Library/LaunchAgents. Broken agents listed first; unloading runs `launchctl bootout`."
+                ),
+                metric: vm.launchAgents.isEmpty
+                    ? nil
+                    : (brokenCount > 0 ? "\(vm.launchAgents.count) · \(brokenCount) \(t("БИТЫХ", "BROKEN"))" : "\(vm.launchAgents.count)"),
+                accent: brokenCount > 0 ? NeoTheme.crimson : NeoTheme.cobalt
+            ) {
+                NeoButton(title: t("Обновить", "Refresh"), icon: .refresh, variant: .secondary, compact: true) {
+                    Task { await vm.refreshLaunchAgents() }
+                }
+            }
 
             if vm.launchAgents.isEmpty {
-                ContentUnavailableView(
-                    t("Агентов не найдено", "No Launch Agents Found"),
-                    systemImage: "bolt.shield",
-                    description: Text(t(
+                NeoEmptyState(
+                    glyph: .bolt,
+                    title: t("Агентов не найдено", "No Launch Agents Found"),
+                    description: t(
                         "В ~/Library/LaunchAgents нет пользовательских .plist файлов.",
                         "There are no user .plist files in ~/Library/LaunchAgents."
-                    ))
+                    )
                 )
             } else {
-                List(vm.launchAgents) { agent in
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: agent.programExists ? (agent.isLoaded ? "bolt.circle.fill" : "bolt.circle") : "exclamationmark.triangle.fill")
-                            .font(.title3)
-                            .foregroundStyle(!agent.programExists ? .red : (agent.isLoaded ? .green : .secondary))
-                            .padding(.top, 2)
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(vm.launchAgents) { agent in
+                            let accent = !agent.programExists ? NeoTheme.crimson : (agent.isLoaded ? NeoTheme.phosphor : NeoTheme.slate)
+                            NeoRowCard(accentBar: accent) {
+                                HStack(alignment: .top, spacing: 12) {
+                                    NeoIcon(
+                                        glyph: !agent.programExists ? .warning : .bolt,
+                                        size: 16,
+                                        color: accent
+                                    )
+                                    .padding(.top, 2)
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(agent.label).font(.headline)
-                                if !agent.programExists {
-                                    tagBadge(t("Битый", "Broken"), color: .red)
-                                } else if agent.isLoaded {
-                                    tagBadge(t("Активен", "Active"), color: .green)
-                                }
-                                if agent.keepAlive {
-                                    tagBadge("KeepAlive", color: .orange)
-                                }
-                                if agent.runAtLoad {
-                                    tagBadge("RunAtLoad", color: .blue)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text(agent.label)
+                                                .font(NeoTheme.heading(13))
+                                                .foregroundStyle(NeoTheme.ink)
+                                            if !agent.programExists {
+                                                NeoTag(text: t("БИТЫЙ", "BROKEN"), color: NeoTheme.crimson, inverted: true)
+                                            } else if agent.isLoaded {
+                                                NeoTag(text: t("АКТИВЕН", "ACTIVE"), color: NeoTheme.phosphor)
+                                            }
+                                            if agent.keepAlive {
+                                                NeoTag(text: t("АВТОРЕСТАРТ", "KEEPALIVE"), color: NeoTheme.amber)
+                                            }
+                                            if agent.runAtLoad {
+                                                NeoTag(text: t("ПРИ ВХОДЕ", "RUN AT LOAD"), color: NeoTheme.cobalt)
+                                            }
+                                        }
+                                        if let prog = agent.programPath {
+                                            Text(prog)
+                                                .font(NeoTheme.micro(11))
+                                                .foregroundStyle(agent.programExists ? NeoTheme.inkMuted : NeoTheme.crimson)
+                                                .lineLimit(1)
+                                                .textSelection(.enabled)
+                                        }
+                                        Text(agent.plistPath)
+                                            .font(NeoTheme.micro(10))
+                                            .foregroundStyle(NeoTheme.inkMuted.opacity(0.8))
+                                            .lineLimit(1)
+                                    }
+
+                                    Spacer()
+
+                                    NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: agent.plistPath)])
+                                    }
+                                    .help(t("Показать в Finder", "Reveal in Finder"))
+
+                                    NeoButton(
+                                        title: t("ВЫГРУЗИТЬ", "UNLOAD"),
+                                        icon: .trash,
+                                        variant: .danger,
+                                        compact: true
+                                    ) {
+                                        agentPendingRemoval = agent
+                                    }
                                 }
                             }
-                            if let prog = agent.programPath {
-                                Text(prog)
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(agent.programExists ? Color.secondary : Color.red)
-                                    .textSelection(.enabled)
-                            }
-                            Text(agent.plistPath)
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.tertiary)
                         }
-
-                        Spacer()
-
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: agent.plistPath)])
-                        } label: {
-                            Image(systemName: "folder")
-                        }
-                        .buttonStyle(.borderless)
-
-                        Button(role: .destructive) {
-                            agentPendingRemoval = agent
-                        } label: {
-                            Label(vm.isDryRun ? "Dry-Run" : t("Выгрузить", "Unload"), systemImage: "trash")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(vm.isDryRun ? .blue : .red)
                     }
-                    .padding(.vertical, 4)
+                    .padding(18)
                 }
-                .listStyle(.inset)
             }
         }
-        .navigationTitle(t("Автозагрузка", "Launch Agents"))
         .task {
             if vm.launchAgents.isEmpty {
                 await vm.refreshLaunchAgents()
@@ -113,7 +118,7 @@ struct LaunchAgentsView: View {
         )) {
             Button(t("Отмена", "Cancel"), role: .cancel) { agentPendingRemoval = nil }
             if let agent = agentPendingRemoval {
-                Button(vm.isDryRun ? "Dry-Run" : t("Выгрузить и в Корзину", "Unload & Move to Trash"), role: .destructive) {
+                Button(t("Выгрузить и в Корзину", "Unload & Move to Trash"), role: .destructive) {
                     Task {
                         await vm.removeLaunchAgent(agent)
                         agentPendingRemoval = nil
@@ -128,14 +133,5 @@ struct LaunchAgentsView: View {
                 ))
             }
         }
-    }
-
-    private func tagBadge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption2.bold())
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .background(color.opacity(0.18), in: Capsule())
-            .foregroundStyle(color)
     }
 }

@@ -36,7 +36,7 @@ public final class CliClaOrchestrator: Sendable {
         self.safetyGuard = safetyGuard
         self.auditLogger = auditLogger
         self.ignoreStore = ignoreStore
-        self.executor = ActionExecutor(safetyGuard: safetyGuard, auditLogger: auditLogger)
+        self.executor = ActionExecutor(safetyGuard: safetyGuard, auditLogger: auditLogger, ignoreStore: ignoreStore)
     }
 
     public static var defaultScanRoots: [String] {
@@ -48,6 +48,24 @@ public final class CliClaOrchestrator: Sendable {
             "\(home)/Library/Developer",
             "\(home)/.cache"
         ]
+    }
+
+    /// A focused scan must not replace the monitor’s full-disk baseline.
+    public func runCacheScan(token: ScanCancellationToken) async -> ScanReport {
+        let start = CFAbsoluteTimeGetCurrent()
+        let engine = RulesEngine(rules: DefaultRules.loadRules(cacheScan: true))
+        let result = engine.evaluate(scannedNodes: [], scanner: scanner, enricher: enricher,
+            openFiles: enricher.snapshotOpenFiles(), appsGraph: InstalledAppsGraph(),
+            cachesOnly: true, cancellation: token)
+        let ignored = ignoreStore.loadPaths()
+        let findings = safetyGuard.enforce(on: result.findings)
+            .filter { !ignoreStore.isIgnored($0.path, ignoredPaths: ignored) }
+            .sorted { $0.estimatedBytes > $1.estimatedBytes }
+        let metrics = metricsCollector.collectVolumeMetrics(includeSnapshots: false)
+        let access = metricsCollector.hasFullDiskAccess()
+        return ScanReport(durationSeconds: CFAbsoluteTimeGetCurrent() - start, metrics: metrics,
+            findings: findings, grayZoneNodes: [], fullDiskAccessGranted: access,
+            totalScannedFiles: result.measuredFiles, inaccessibleCount: max(result.readErrors, token.failureCount))
     }
 
     public func runScan(
@@ -73,6 +91,11 @@ public final class CliClaOrchestrator: Sendable {
         }.value
 
         let ((metrics, fdaGranted), scanStats, openFiles, appsGraph) = await (metricsTask, scanTask, openFilesTask, appsGraphTask)
+        if cancellationToken?.isCancelled == true {
+            return ScanReport(durationSeconds: CFAbsoluteTimeGetCurrent() - start, metrics: metrics,
+                              findings: [], grayZoneNodes: [], fullDiskAccessGranted: fdaGranted,
+                              totalScannedFiles: scanStats.totalFiles)
+        }
         await cacheStore.saveSnapshots(scanStats.nodes)
 
         onProgress?("Применяю детерминированные правила (0 токенов)...")
@@ -81,23 +104,48 @@ public final class CliClaOrchestrator: Sendable {
             scanner: scanner,
             enricher: enricher,
             openFiles: openFiles,
-            appsGraph: appsGraph
+            appsGraph: appsGraph, cancellation: cancellationToken
         )
 
+        if cancellationToken?.isCancelled == true {
+            return ScanReport(durationSeconds: CFAbsoluteTimeGetCurrent() - start, metrics: metrics,
+                findings: [], grayZoneNodes: [], fullDiskAccessGranted: fdaGranted,
+                totalScannedFiles: scanStats.totalFiles)
+        }
         var allFindings = eval.findings
-        allFindings.append(contentsOf: metricsCollector.collectSystemFindings(scanner: scanner))
+        let system = metricsCollector.collectSystemFindings(scanner: scanner).map { raw in
+            var item = raw
+            if let previous = eval.findings.first(where: { $0.path == item.path }) {
+                item.context = previous.context
+                item.risk = max(item.risk, previous.risk)
+            } else if let node = scanStats.nodes.first(where: { $0.path == item.path }) ?? scanner.measurePath(item.path) {
+                item.context = enricher.enrich(node: node, openFiles: openFiles)
+                if node.containsRepository || node.containsPrivateState || node.inaccessibleCount > 0 {
+                    item.risk = .personal
+                }
+            }
+            return item
+        }
+        let systemPaths = Set(system.map(\.path))
+        allFindings.removeAll { systemPaths.contains($0.path) }
+        allFindings.append(contentsOf: system)
+
+        let ignoredPaths = ignoreStore.loadPaths()
+        let grayNodes = eval.grayZoneNodes.filter {
+            !systemPaths.contains($0.path) && !ignoreStore.isIgnored($0.path, ignoredPaths: ignoredPaths) && safetyGuard.isPathSafeToMutate($0.path).safe
+        }
 
         // Enrich gray-zone nodes so PrivacySanitizer & AI know open FDs and git status
         var grayContexts: [String: EnrichmentContext] = [:]
-        for node in eval.grayZoneNodes {
+        for node in grayNodes {
             grayContexts[node.path] = enricher.enrich(node: node, openFiles: openFiles)
         }
 
         // Optional AI classification on gray zone
-        if let aiConfig, aiConfig.isEnabled, !eval.grayZoneNodes.isEmpty {
+        if let aiConfig, aiConfig.isEnabled, !grayNodes.isEmpty {
             onProgress?("Анализирую «серую зону» через AI (после PII-санитизации)...")
-            let payload = sanitizer.buildPayload(nodes: eval.grayZoneNodes, contextsByPath: grayContexts)
-            let nodesByPath = Dictionary(uniqueKeysWithValues: eval.grayZoneNodes.map { ($0.path, $0) })
+            let payload = sanitizer.buildPayload(nodes: grayNodes, contextsByPath: grayContexts)
+            let nodesByPath = Dictionary(uniqueKeysWithValues: grayNodes.map { ($0.path, $0) })
             if let aiFindings = try? await aiAnalyzer.classify(
                 payload: payload,
                 nodesByPath: nodesByPath,
@@ -109,7 +157,6 @@ public final class CliClaOrchestrator: Sendable {
         }
 
         onProgress?("Проверяю инварианты SafetyGuard...")
-        let ignoredPaths = ignoreStore.loadPaths()
         let guardedFindings = safetyGuard.enforce(on: allFindings)
             .filter { !ignoreStore.isIgnored($0.path, ignoredPaths: ignoredPaths) }
             .sorted {
@@ -122,18 +169,17 @@ public final class CliClaOrchestrator: Sendable {
             durationSeconds: elapsed,
             metrics: metrics,
             findings: guardedFindings,
-            grayZoneNodes: eval.grayZoneNodes,
+            grayZoneNodes: grayNodes,
+            grayContexts: grayContexts,
             fullDiskAccessGranted: fdaGranted,
-            totalScannedFiles: scanStats.totalFiles
+            totalScannedFiles: scanStats.totalFiles,
+            inaccessibleCount: max(scanStats.inaccessibleCount, cancellationToken?.failureCount ?? 0)
         )
     }
 
     public func previewAIPayload(for report: ScanReport) -> SanitizedPayload {
-        let openFiles = enricher.snapshotOpenFiles()
-        var contexts: [String: EnrichmentContext] = [:]
-        for node in report.grayZoneNodes {
-            contexts[node.path] = enricher.enrich(node: node, openFiles: openFiles)
-        }
-        return sanitizer.buildPayload(nodes: report.grayZoneNodes, contextsByPath: contexts)
+        let ignored = ignoreStore.loadPaths()
+        let nodes = report.grayZoneNodes.filter { !ignoreStore.isIgnored($0.path, ignoredPaths: ignored) }
+        return sanitizer.buildPayload(nodes: nodes, contextsByPath: report.grayContexts ?? [:])
     }
 }

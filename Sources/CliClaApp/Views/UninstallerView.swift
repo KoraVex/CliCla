@@ -4,7 +4,12 @@ import CliClaCore
 
 struct UninstallerView: View {
     @Bindable var vm: CleanerViewModel
+    @State private var reviewingLeftovers = false
     @State private var searchText: String = ""
+    @State private var chosen = Set<String>()
+    private func chosenBytes(_ app: InstalledAppRecord) -> Int64 {
+        app.appBytes + app.relatedPaths.filter { chosen.contains($0.path) }.reduce(0) { $0 + $1.bytes }
+    }
     @State private var selectedApp: InstalledAppRecord?
     @State private var appPendingUninstall: InstalledAppRecord?
 
@@ -23,111 +28,144 @@ struct UninstallerView: View {
     }
 
     var body: some View {
+        let totalBytes = filteredApps.reduce(Int64(0)) { $0 + $1.totalBytes }
+
         VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Умный деинсталлятор", "Smart Uninstaller"))
-                        .font(.headline)
-                    Text(t(
-                        "Находит связанные файлы по CFBundleIdentifier, Containers, Preferences и LaunchAgents.",
-                        "Finds related leftovers by CFBundleIdentifier, Containers, Preferences, and LaunchAgents."
-                    ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
+            NeoPageHeader(
+                glyph: .appBox,
+                title: t("Деинсталлятор", "App Uninstaller"),
+                subtitle: t(
+                    "Находит связанные файлы по CFBundleIdentifier в Containers, Preferences, Caches и LaunchAgents.",
+                    "Finds related files by CFBundleIdentifier in Containers, Preferences, Caches, and LaunchAgents."
+                ),
+                metric: filteredApps.isEmpty ? nil : "\(filteredApps.count) · \(ByteFormat.string(totalBytes))",
+                accent: NeoTheme.cobalt
+            ) {
+                Button(t("Остатки…", "Leftovers…")) { reviewingLeftovers = true }
+                    .disabled(vm.isScanningApps || vm.isCleaning)
+                NeoButton(
+                    title: vm.isScanningApps ? t("СКАН...", "SCAN...") : t("Обновить", "Refresh"),
+                    icon: .refresh,
+                    variant: .secondary,
+                    compact: true,
+                    disabled: vm.isScanningApps
+                ) {
+                    chosen.removeAll()
+                    selectedApp = nil
                     Task { await vm.scanInstalledApps() }
-                } label: {
-                    Label(
-                        vm.isScanningApps ? t("Сканирую...", "Scanning...") : t("Обновить список", "Refresh List"),
-                        systemImage: "arrow.clockwise"
-                    )
                 }
-                .buttonStyle(.bordered)
-                .disabled(vm.isScanningApps)
             }
-            .padding(16)
 
-            Divider()
-
-            if vm.installedApps.isEmpty && !vm.isScanningApps {
-                ContentUnavailableView(
-                    t("Список приложений не загружен", "App list not loaded"),
-                    systemImage: "app.dashed",
-                    description: Text(t(
-                        "Нажмите «Обновить список», чтобы проанализировать /Applications и все связанные хвосты в ~/Library.",
-                        "Click \"Refresh List\" to scan /Applications and all related leftovers in ~/Library."
-                    ))
+            if vm.installedApps.isEmpty && vm.isScanningApps {
+                ProgressView(t("Поиск…", "Searching…"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if vm.installedApps.isEmpty {
+                NeoEmptyState(
+                    glyph: .appBox,
+                    title: t("Список приложений не загружен", "App List Not Loaded"),
+                    description: t(
+                        "Сканирует /Applications и находит связанные хвосты в ~/Library.",
+                        "Scans /Applications and locates related leftovers in ~/Library."
+                    )
                 )
             } else {
-                HSplitView {
-                    List(filteredApps, selection: $selectedApp) { app in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(app.name).font(.headline)
-                                    if app.isRunning {
-                                        Text(t("Запущено", "Running"))
-                                            .font(.caption2.bold())
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1)
-                                            .background(.green.opacity(0.18), in: Capsule())
-                                            .foregroundStyle(.green)
-                                    }
-                                }
-                                Text("\(app.bundleId) • \(t("хвостов", "leftovers")): \(app.relatedPaths.count)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            Text(ByteFormat.string(app.totalBytes))
-                                .font(.subheadline.monospacedDigit())
-                        }
-                        .tag(app)
-                        .padding(.vertical, 3)
-                    }
-                    .listStyle(.inset)
-                    .frame(minWidth: 320)
+                HStack(spacing: 0) {
+                    // Left App List Pane
+                    VStack(spacing: 0) {
+                        NeoSearchField(text: $searchText, placeholder: t("Имя или Bundle ID...", "Name or Bundle ID..."))
+                            .padding(12)
 
+                        Rectangle().fill(NeoTheme.border).frame(height: 1.5)
+
+                        ScrollView {
+                            LazyVStack(spacing: 6) {
+                                ForEach(filteredApps) { app in
+                                    let isSel = selectedApp?.id == app.id
+                                    Button {
+                                        chosen.removeAll()
+                                        selectedApp = app
+                                    } label: {
+                                        NeoRowCard(accentBar: app.isRunning ? NeoTheme.phosphor : nil, isSelected: isSel) {
+                                            HStack(spacing: 10) {
+                                                NeoAppIconView(appPath: app.appPath, size: 26)
+
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    HStack(spacing: 5) {
+                                                        Text(app.name)
+                                                            .font(NeoTheme.heading(12.5))
+                                                            .foregroundStyle(NeoTheme.ink)
+                                                            .lineLimit(1)
+                                                        if app.protected {
+                                                            NeoTag(text: t("ЗАЩИТА", "LOCKED"), color: NeoTheme.slate)
+                                                        } else if app.isRunning {
+                                                            NeoTag(text: t("ЗАПУЩЕНО", "RUN"), color: NeoTheme.phosphor)
+                                                        }
+                                                    }
+                                                    Text("\(t("хвостов", "leftovers")): \(app.relatedPaths.count)")
+                                                        .font(NeoTheme.micro(10))
+                                                        .foregroundStyle(NeoTheme.inkMuted)
+                                                }
+                                                Spacer()
+                                                Text(ByteFormat.string(app.totalBytes))
+                                                    .font(NeoTheme.label(11.5).monospacedDigit())
+                                                    .foregroundStyle(NeoTheme.ink)
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(12)
+                        }
+                    }
+                    .frame(width: 340)
+                    .background(NeoTheme.surfaceInset)
+
+                    Rectangle().fill(NeoTheme.border).frame(width: 2)
+
+                    // Right Inspector Pane
                     if let app = selectedApp {
                         appDetailPane(app)
                     } else {
-                        ContentUnavailableView(
-                            t("Выберите приложение", "Select an App"),
-                            systemImage: "sidebar.left",
-                            description: Text(t(
-                                "Справа появятся все его файлы и хвосты в ~/Library.",
-                                "All app files and leftovers in ~/Library will appear here."
-                            ))
+                        NeoEmptyState(
+                            glyph: .appBox,
+                            title: t("Выберите приложение", "Select an App"),
+                            description: t(
+                                "Справа появятся бандл и все связанные файлы из ~/Library.",
+                                "The app bundle and all related files in ~/Library will appear here."
+                            )
                         )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
         }
-        .searchable(text: $searchText, prompt: t("Поиск по имени или Bundle ID...", "Search by name or Bundle ID..."))
-        .navigationTitle(t("Деинсталлятор", "Uninstaller"))
-        .task {
-            if vm.installedApps.isEmpty {
+        .sheet(isPresented: $reviewingLeftovers) { LeftoverReviewView(vm: vm) }
+        .task(id: vm.requestedAppPath) {
+            if let path = vm.requestedAppPath {
+                chosen.removeAll()
+                selectedApp = nil
+                searchText = ""
+                await vm.scanInstalledApps()
+                selectedApp = vm.installedApps.first { $0.appPath == path }
+                if selectedApp == nil { vm.errorBanner = t("Приложение недоступно", "App unavailable") }
+                vm.requestedAppPath = nil
+            } else if vm.installedApps.isEmpty {
                 await vm.scanInstalledApps()
             }
         }
-        .alert(t("Удалить приложение и все его хвосты?", "Uninstall app and all leftovers?"), isPresented: Binding(
+        .alert(t("Удалить приложение и выбранные объекты?", "Uninstall app and selected items?"), isPresented: Binding(
             get: { appPendingUninstall != nil },
             set: { if !$0 { appPendingUninstall = nil } }
         )) {
             Button(t("Отмена", "Cancel"), role: .cancel) { appPendingUninstall = nil }
             if let app = appPendingUninstall {
                 Button(
-                    vm.isDryRun
-                        ? t("Dry-Run удаления", "Dry-Run Uninstall")
-                        : t("В Корзину (\(ByteFormat.string(app.totalBytes)))", "Move to Trash (\(ByteFormat.string(app.totalBytes)))"),
+                    t("В Корзину (\(ByteFormat.string(chosenBytes(app))))", "Move to Trash (\(ByteFormat.string(chosenBytes(app))))"),
                     role: .destructive
                 ) {
+                    let approved = chosen
                     Task {
-                        await vm.uninstallApp(app)
+                        await vm.uninstallApp(app, including: approved)
                         selectedApp = nil
                         appPendingUninstall = nil
                     }
@@ -136,112 +174,130 @@ struct UninstallerView: View {
         } message: {
             if let app = appPendingUninstall {
                 Text(t(
-                    "\(app.name).app и \(app.relatedPaths.count) связанных файлов/папок будут \(vm.isDryRun ? "проверены в режиме Dry-Run" : "перенесены в Корзину (можно восстановить)").",
-                    "\(app.name).app and \(app.relatedPaths.count) related files/folders will be \(vm.isDryRun ? "checked in Dry-Run mode" : "moved to Trash (recoverable)")."
+                    "\(app.name).app и \(chosen.count) связанных файлов/папок будут перенесены в Корзину (можно восстановить).",
+                    "\(app.name).app and \(chosen.count) related files/folders will be moved to Trash (recoverable)."
                 ))
             }
         }
     }
 
     private func appDetailPane(_ app: InstalledAppRecord) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(app.name).font(.title2.bold())
-                    Text(app.bundleId)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                    Text(app.appPath)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.tertiary)
-                }
-                Spacer()
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.appPath)])
-                } label: {
-                    Label("Finder", systemImage: "folder")
-                }
-                .buttonStyle(.bordered)
-            }
-
-            HStack(spacing: 16) {
-                Label("\(t("Приложение", "App")): \(ByteFormat.string(app.appBytes))", systemImage: "app.fill")
-                Label("\(t("Хвосты", "Leftovers")) (\(app.relatedPaths.count)): \(ByteFormat.string(app.totalBytes - app.appBytes))", systemImage: "tray.full")
-                Label("\(t("Всего", "Total")): \(ByteFormat.string(app.totalBytes))", systemImage: "sum")
-                    .bold()
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            if app.isRunning {
-                HStack {
-                    Label(
-                        t("Приложение сейчас запущено — закройте его перед удалением.", "App is currently running — quit it before uninstalling."),
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    Spacer()
-                    Button(t("Закрыть приложение", "Quit App")) {
-                        vm.requestGracefulQuit(bundleId: app.bundleId)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-            }
-
-            Divider()
-
-            Text(t("Связанные файлы и хвосты в ~/Library", "Related files and leftovers in ~/Library"))
-                .font(.subheadline.weight(.semibold))
-
-            if app.relatedPaths.isEmpty {
-                Text(t("Связанных хвостов в ~/Library не обнаружено.", "No related leftovers found in ~/Library."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            } else {
-                List(app.relatedPaths) { art in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(art.kind).font(.caption.bold())
-                            Text(art.path)
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                NeoPanel(title: t("ИНСПЕКТОР ПРИЛОЖЕНИЯ", "APP INSPECTOR"), badge: ByteFormat.string(app.totalBytes), padding: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .top, spacing: 12) {
+                            NeoAppIconView(appPath: app.appPath, size: 42)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(app.name)
+                                    .font(NeoTheme.display(17))
+                                    .foregroundStyle(NeoTheme.ink)
+                                Text(app.bundleId)
+                                    .font(NeoTheme.micro(11))
+                                    .foregroundStyle(NeoTheme.inkMuted)
+                                Text(app.appPath)
+                                    .font(NeoTheme.micro(10))
+                                    .foregroundStyle(NeoTheme.inkMuted)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            NeoButton(title: t("ОТКРЫТЬ", "FINDER"), icon: .folder, variant: .secondary, compact: true) {
+                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.appPath)])
+                            }
                         }
-                        Spacer()
-                        Text(ByteFormat.string(art.bytes))
-                            .font(.caption.monospacedDigit())
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: art.path)])
-                        } label: {
-                            Image(systemName: "folder")
+
+                        HStack(spacing: 10) {
+                            statBox(t("БАНДЛ", "BUNDLE"), ByteFormat.string(app.appBytes))
+                            statBox("\(t("ХВОСТЫ", "LEFTOVERS")) (\(app.relatedPaths.count))", ByteFormat.string(app.totalBytes - app.appBytes))
+                            statBox(t("ВСЕГО", "TOTAL"), ByteFormat.string(app.totalBytes))
                         }
-                        .buttonStyle(.borderless)
+
+                        if !app.protected && app.isRunning {
+                            HStack(spacing: 10) {
+                                NeoIcon(glyph: .warning, size: 15, color: NeoTheme.amber)
+                                Text(t("Приложение запущено — закройте перед удалением.", "App is running — quit before uninstalling."))
+                                    .font(NeoTheme.body(11.5))
+                                    .foregroundStyle(NeoTheme.amber)
+                                Spacer()
+                                NeoButton(title: t("ЗАКРЫТЬ", "QUIT APP"), variant: .secondary, compact: true) {
+                                    vm.requestGracefulQuit(bundleId: app.bundleId)
+                                }
+                            }
+                            .padding(10)
+                            .background(NeoTheme.amber.opacity(0.12))
+                            .overlay(Rectangle().strokeBorder(NeoTheme.amber, lineWidth: 1.5))
+                        }
+
+                        HStack {
+                            Spacer()
+                            NeoButton(
+                                title: t("УДАЛИТЬ \(app.name.uppercased()) В КОРЗИНУ", "TRASH \(app.name.uppercased())"),
+                                icon: .trash,
+                                variant: .danger,
+                                disabled: app.protected || app.isRunning || vm.isCleaning
+                            ) {
+                                appPendingUninstall = app
+                            }
+                        }
                     }
                 }
-                .listStyle(.inset)
-            }
 
-            HStack {
-                Spacer()
-                Button(role: .destructive) {
-                    appPendingUninstall = app
-                } label: {
-                    Label(
-                        vm.isDryRun
-                            ? t("Dry-Run: удалить \(app.name)", "Dry-Run: uninstall \(app.name)")
-                            : t("Удалить \(app.name) и хвосты в Корзину", "Move \(app.name) and leftovers to Trash"),
-                        systemImage: "trash"
-                    )
+                NeoPanel(
+                    title: t("СВЯЗАННЫЕ ФАЙЛЫ В ~/LIBRARY", "RELATED FILES IN ~/LIBRARY"),
+                    badge: "\(app.relatedPaths.count)",
+                    padding: 12
+                ) {
+                    if app.relatedPaths.isEmpty {
+                        Text(t("Связанных хвостов в ~/Library не обнаружено.", "No related leftovers found in ~/Library."))
+                            .font(NeoTheme.body(12, weight: .regular))
+                            .foregroundStyle(NeoTheme.inkMuted)
+                    } else {
+                        VStack(spacing: 6) {
+                            ForEach(app.relatedPaths) { art in
+                                NeoRowCard {
+                                    HStack(spacing: 10) {
+                                        Toggle(art.path, isOn: Binding(get: { chosen.contains(art.path) }, set: {
+                                            if $0 { chosen.insert(art.path) } else { chosen.remove(art.path) }
+                                        })).labelsHidden().disabled(art.identity == nil || app.isRunning || vm.isCleaning)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            NeoTag(text: L10n.artifactKind(art.kind, lang: vm.language), color: NeoTheme.slate)
+                                            Text(art.path)
+                                                .font(NeoTheme.micro(10.5))
+                                                .foregroundStyle(NeoTheme.inkMuted)
+                                                .lineLimit(2)
+                                        }
+                                        Spacer()
+                                        Text(ByteFormat.string(art.bytes))
+                                            .font(NeoTheme.label(11.5).monospacedDigit())
+                                            .foregroundStyle(NeoTheme.ink)
+                                        NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
+                                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: art.path)])
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(vm.isDryRun ? .blue : .red)
-                .disabled(app.isRunning || vm.isCleaning)
             }
+            .padding(18)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func statBox(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(NeoTheme.micro(9.5))
+                .foregroundStyle(NeoTheme.inkMuted)
+            Text(value)
+                .font(NeoTheme.heading(13).monospacedDigit())
+                .foregroundStyle(NeoTheme.ink)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(NeoTheme.surfaceInset)
+        .overlay(Rectangle().strokeBorder(NeoTheme.border, lineWidth: 1.5))
     }
 }

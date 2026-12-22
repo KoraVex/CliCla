@@ -23,117 +23,107 @@ struct AIModelsView: View {
         let totalBytes = items.reduce(Int64(0)) { $0 + $1.allocatedBytes }
 
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t("Локальные AI-модели (поштучно)", "Local AI Models (Per Model)"))
-                            .font(.headline)
-                        Text(t(
-                            "Показывает каждую модель Ollama, LM Studio и HuggingFace отдельно. Модели Ollama удаляются через `ollama rm`.",
-                            "Lists each Ollama, LM Studio, and HuggingFace model individually. Ollama models are removed via `ollama rm`."
-                        ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        Task { await vm.scanLocalAIModels() }
-                    } label: {
-                        Label(
-                            vm.isScanningAIModels ? t("Сканирую...", "Scanning...") : t("Обновить", "Refresh"),
-                            systemImage: "arrow.clockwise"
-                        )
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(vm.isScanningAIModels)
-                }
-
-                HStack {
-                    Picker(t("Рантайм", "Runtime"), selection: $selectedRuntime) {
-                        Text(t("Все", "All")).tag(Optional<LocalAIRuntime>.none)
-                        ForEach(LocalAIRuntime.allCases) { rt in
-                            Text(rt.rawValue).tag(Optional(rt))
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 360)
-
-                    Spacer()
-
-                    Text("\(items.count) • \(ByteFormat.string(totalBytes))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+            NeoPageHeader(
+                glyph: .chip,
+                title: t("Локальные AI-модели", "Local AI Models"),
+                subtitle: t(
+                    "Модели Ollama, LM Studio и HuggingFace поштучно. Ollama удаляется через `ollama rm`.",
+                    "Ollama, LM Studio, and HuggingFace models individually. Ollama uses `ollama rm`."
+                ),
+                metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes))",
+                accent: NeoTheme.teal
+            ) {
+                NeoButton(
+                    title: vm.isScanningAIModels ? t("СКАН...", "SCAN...") : t("Обновить", "Refresh"),
+                    icon: .refresh,
+                    variant: .primary,
+                    compact: true,
+                    disabled: vm.isScanningAIModels
+                ) {
+                    Task { await vm.scanLocalAIModels() }
                 }
             }
-            .padding(16)
 
-            Divider()
+            // Custom Neo Runtime Tabs
+            HStack(spacing: 6) {
+                runtimeTab(label: t("ВСЕ", "ALL"), value: nil)
+                ForEach(LocalAIRuntime.allCases) { rt in
+                    runtimeTab(label: rt.rawValue.uppercased(), value: rt)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(NeoTheme.surfaceInset)
+            .overlay(
+                VStack {
+                    Spacer()
+                    Rectangle().fill(NeoTheme.border).frame(height: 1.5)
+                }
+            )
 
-            if items.isEmpty && !vm.isScanningAIModels {
-                ContentUnavailableView(
-                    t("Локальных AI-моделей не найдено", "No Local AI Models Found"),
-                    systemImage: "cpu",
-                    description: Text(t(
+            if items.isEmpty && vm.isScanningAIModels {
+                ProgressView(t("Поиск…", "Searching…"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if items.isEmpty {
+                NeoEmptyState(
+                    glyph: .chip,
+                    title: t("Локальных AI-моделей не найдено", "No Local AI Models Found"),
+                    description: t(
                         "Сканируются ~/.ollama/models, ~/.lmstudio/models и ~/.cache/huggingface/hub.",
                         "Scans ~/.ollama/models, ~/.lmstudio/models, and ~/.cache/huggingface/hub."
-                    ))
+                    )
                 )
             } else {
-                List(items) { model in
-                    HStack(spacing: 12) {
-                        Image(systemName: "cpu.fill")
-                            .font(.title3)
-                            .foregroundStyle(.indigo)
-                            .frame(width: 24)
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(items) { model in
+                            NeoRowCard(accentBar: NeoTheme.teal) {
+                                HStack(spacing: 12) {
+                                    NeoIcon(glyph: .chip, size: 17, color: NeoTheme.teal)
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(model.name)
-                                    .font(.headline)
-                                Text(model.runtime.rawValue)
-                                    .font(.caption2.bold())
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(.indigo.opacity(0.16), in: Capsule())
-                                    .foregroundStyle(.indigo)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text(model.name)
+                                                .font(NeoTheme.heading(13))
+                                                .foregroundStyle(NeoTheme.ink)
+                                            NeoTag(text: model.runtime.rawValue, color: NeoTheme.teal)
+                                        }
+                                        Text(model.path)
+                                            .font(NeoTheme.micro(11))
+                                            .foregroundStyle(NeoTheme.inkMuted)
+                                            .lineLimit(1)
+                                            .textSelection(.enabled)
+                                    }
+
+                                    Spacer()
+
+                                    Text(ByteFormat.string(model.allocatedBytes))
+                                        .font(NeoTheme.heading(13.5).monospacedDigit())
+                                        .foregroundStyle(NeoTheme.ink)
+
+                                    NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.path)])
+                                    }
+                                    .help(t("Показать в Finder", "Reveal in Finder"))
+
+                                    NeoButton(
+                                        title: (model.ollamaModelTag != nil ? "OLLAMA RM" : t("УДАЛИТЬ", "TRASH")),
+                                        icon: .trash,
+                                        variant: .danger,
+                                        compact: true,
+                                        disabled: vm.isCleaning
+                                    ) {
+                                        modelPendingRemoval = model
+                                    }
+                                }
                             }
-                            Text(model.path)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
                         }
-
-                        Spacer()
-
-                        Text(ByteFormat.string(model.allocatedBytes))
-                            .font(.headline.monospacedDigit())
-
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.path)])
-                        } label: {
-                            Image(systemName: "folder")
-                        }
-                        .buttonStyle(.borderless)
-
-                        Button(role: .destructive) {
-                            modelPendingRemoval = model
-                        } label: {
-                            Label(
-                                vm.isDryRun ? "Dry-Run" : (model.ollamaModelTag != nil ? "ollama rm" : t("В Корзину", "Trash")),
-                                systemImage: "trash"
-                            )
-                            .font(.caption)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(vm.isDryRun ? .blue : .red)
-                        .disabled(vm.isCleaning)
                     }
-                    .padding(.vertical, 4)
+                    .padding(18)
                 }
-                .listStyle(.inset)
             }
         }
-        .navigationTitle(t("AI-модели", "AI Models"))
         .task {
             if vm.localAIModels.isEmpty {
                 await vm.scanLocalAIModels()
@@ -146,7 +136,7 @@ struct AIModelsView: View {
             Button(t("Отмена", "Cancel"), role: .cancel) { modelPendingRemoval = nil }
             if let model = modelPendingRemoval {
                 Button(
-                    vm.isDryRun ? "Dry-Run" : t("Удалить (\(ByteFormat.string(model.allocatedBytes)))", "Remove (\(ByteFormat.string(model.allocatedBytes)))"),
+                    t("Удалить (\(ByteFormat.string(model.allocatedBytes)))", "Remove (\(ByteFormat.string(model.allocatedBytes)))"),
                     role: .destructive
                 ) {
                     Task {
@@ -167,5 +157,19 @@ struct AIModelsView: View {
                 ))
             }
         }
+    }
+
+    private func runtimeTab(label: String, value: LocalAIRuntime?) -> some View {
+        let active = selectedRuntime == value
+        return Button(label) {
+            selectedRuntime = value
+        }
+        .buttonStyle(.plain)
+        .font(NeoTheme.label(11))
+        .foregroundStyle(active ? NeoTheme.surface : NeoTheme.ink)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(active ? NeoTheme.ink : NeoTheme.surface)
+        .overlay(Rectangle().strokeBorder(NeoTheme.border, lineWidth: 1.5))
     }
 }

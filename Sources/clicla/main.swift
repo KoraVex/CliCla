@@ -59,13 +59,14 @@ struct CliClaCLI {
         print("  Purgeable (macOS кэш):    \(ByteFormat.string(report.metrics.purgeableBytes))")
         print("  Снимки Time Machine:      \(report.metrics.localSnapshots.count) шт.")
         print("  Full Disk Access:         \(report.fullDiskAccessGranted ? "ДА" : "НЕТ (часть системных папок скрыта)")")
+        print("  Ошибок обхода:            \(report.inaccessibleCount ?? 0)")
         print(String(format: "  Время сканирования:       %.2f сек (%d файлов)", report.durationSeconds, report.totalScannedFiles))
 
         print("\n=== Найденные объекты (по группам риска) ===")
         for risk in RiskLevel.allCases {
             let group = report.findings.filter { $0.risk == risk }
             guard !group.isEmpty else { continue }
-            let sum = group.reduce(Int64(0)) { $0 + $1.estimatedBytes }
+            let sum = group.estimatedFootprint
             print("\n[\(risk.title)] — \(group.count) шт., \(ByteFormat.string(sum, approximate: true))")
             for f in group {
                 let badge = f.source == .aiEstimate ? "[AI] " : ""
@@ -113,13 +114,14 @@ struct CliClaCLI {
 
         print(dryRun ? "=== DRY-RUN (ничего не удаляется; добавьте --execute для реальной очистки Группы A) ===" : "=== ВЫПОЛНЕНИЕ ОЧИСТКИ (Группа A) ===")
         let results = await orchestrator.executor.execute(findings: target, dryRun: dryRun)
-        var freed: Int64 = 0
+        let ids = Set(results.filter(\.succeeded).map(\.findingId))
         for r in results {
             let icon = r.succeeded ? "✓" : "✗"
-            if r.succeeded { freed += r.estimatedBytes }
+            if let delta = r.observedDelta { print("  Δ свободного места " + ByteFormat.delta(delta)) }
             print("  \(icon) [\(ByteFormat.string(r.estimatedBytes))] \(r.message)")
         }
-        print("\nИтого \(dryRun ? "к освобождению (dry-run)" : "освобождено"): \(ByteFormat.string(freed, approximate: true))")
+        let size = target.filter { ids.contains($0.id) }.estimatedFootprint
+        print("\nОбъём объектов: \(ByteFormat.string(size, approximate: true)). Корзина сохраняет данные. На изменение места влияет фоновая запись.")
     }
 
     static func runHistory(orchestrator: CliClaOrchestrator) async {
@@ -285,7 +287,7 @@ struct CliClaCLI {
           clicla diff                          Какие папки выросли с прошлого сканирования
           clicla doctor                        Диагностика окружения, FDA, кэша и версий
           clicla payload-preview               Показать байт-в-байт JSON для AI (после PII-санитизации)
-          clicla export-script [--include-review]  Сгенерировать bash-скрипт для ручного запуска
+          clicla export-script [--include-review]  Показать план в bash без удаления
           clicla clean [--execute]             Очистка Группы A (по умолчанию Dry-Run!)
           clicla history                       Показать журнал операций (audit.jsonl)
         """)

@@ -40,7 +40,7 @@ public enum GitHubUpdateStatus: Sendable, Equatable {
 
 /// Checks GitHub Releases against the ON-DISK `/Applications/CliCla.app` version
 /// (never offering a rollback when disk is already newer than launch-time memory),
-/// with SHA-256 and optional Ed25519 signature verification (`CryptoKit`).
+/// with SHA-256 and mandatory Ed25519 signature verification (`CryptoKit`).
 public final class GitHubReleaseUpdater: Sendable {
     public static let defaultRepoSlug = "KoraVex/CliCla"
     public static let defaultTrustedPublicKeysBase64: [String] = [
@@ -103,9 +103,9 @@ public final class GitHubReleaseUpdater: Sendable {
                 name: (json["name"] as? String) ?? tag,
                 body: (json["body"] as? String) ?? "",
                 htmlURL: (json["html_url"] as? String) ?? "https://github.com/\(trimmedRepo)/releases",
-                assetDownloadURL: findAsset(suffix: ".zip") ?? findAsset(suffix: ".dmg"),
-                sha256DownloadURL: findAsset(suffix: ".sha256"),
-                sigDownloadURL: findAsset(suffix: ".sig")
+                assetDownloadURL: findAsset(suffix: ".zip"),
+                sha256DownloadURL: findAsset(suffix: ".zip.sha256"),
+                sigDownloadURL: findAsset(suffix: ".zip.sig")
             )
 
             if CliClaVersion.compareSemVer(tag, effectiveInstalled) > 0 {
@@ -130,7 +130,7 @@ public final class GitHubReleaseUpdater: Sendable {
     }
 
     public func verifyEd25519(data: Data, signatureData: Data) -> Bool {
-        guard !trustedPublicKeysBase64.isEmpty else { return true }
+        guard !trustedPublicKeysBase64.isEmpty else { return false }
         for b64 in trustedPublicKeysBase64 {
             guard let keyBytes = Data(base64Encoded: b64),
                   let pubKey = try? Curve25519.Signing.PublicKey(rawRepresentation: keyBytes) else {
@@ -143,12 +143,25 @@ public final class GitHubReleaseUpdater: Sendable {
         return false
     }
 
+    // A verified ZIP authenticates the publisher. macOS separately identifies the app
+    // using the installed designated requirement. Never silently drop that identity.
+    static func preservesSigningIdentity(installed: String, replacement: String) -> Bool {
+        let tool = "/usr/bin/codesign"
+        let current = ShellRunner.run(executable: tool, arguments: ["-d", "-r-", "--verbose=4", installed])
+        guard current.exitCode == 0 else { return false }
+        let lines = (current.stdout + "\n" + current.stderr).split(separator: "\n")
+        if lines.contains("Signature=adhoc") { return true }
+        let prefix = "designated => "
+        guard let rule = lines.first(where: { $0.hasPrefix(prefix) })?.dropFirst(prefix.count), !rule.isEmpty else { return false }
+        return ShellRunner.run(executable: tool, arguments: ["--verify", "--deep", "--strict", "-R=" + String(rule), replacement]).exitCode == 0
+    }
+
     public enum GitHubInstallOutcome: Sendable, Equatable {
         case relaunchScheduled(String)
         case failed(String)
     }
 
-    /// Downloads the release archive (`.zip`), verifies SHA-256 (and Ed25519 `.sig` if trusted keys are set),
+    /// Downloads the release archive (`.zip`), verifies SHA-256 (and Ed25519 `.sig` with pinned keys),
     /// extracts via `ditto`, and spawns a detached `nohup` atomic swap + relaunch into `/Applications/CliCla.app`.
     public func downloadAndInstall(
         release: GitHubReleaseInfo,
@@ -156,11 +169,16 @@ public final class GitHubReleaseUpdater: Sendable {
         onProgress: @escaping @Sendable (String) -> Void
     ) async -> GitHubInstallOutcome {
         guard let assetURLStr = release.assetDownloadURL,
-              let assetURL = URL(string: assetURLStr) else {
-            return .failed("В релизе \(release.tagName) отсутствует .zip/.dmg ассет.")
+              let assetURL = URL(string: assetURLStr), assetURL.scheme == "https", assetURL.pathExtension == "zip" else {
+            return .failed("В релизе \(release.tagName) отсутствует .zip ассет.")
         }
 
         onProgress("Скачиваю релиз \(release.tagName)...")
+        guard !trustedPublicKeysBase64.isEmpty,
+              let shaURL = release.sha256DownloadURL.flatMap(URL.init(string:)), shaURL.scheme == "https",
+              let sigURL = release.sigDownloadURL.flatMap(URL.init(string:)), sigURL.scheme == "https" else {
+            return .failed("Для установки требуются SHA-256, подпись Ed25519 и доверенный ключ.")
+        }
         let archiveData: Data
         do {
             let (data, resp) = try await URLSession.shared.data(from: assetURL)
@@ -172,25 +190,17 @@ public final class GitHubReleaseUpdater: Sendable {
             return .failed("Ошибка сети при загрузке: \(error.localizedDescription)")
         }
 
-        // Verify SHA-256 if published
-        if let shaURLStr = release.sha256DownloadURL, let shaURL = URL(string: shaURLStr) {
-            onProgress("Проверяю SHA-256 контрольную сумму...")
-            guard let (shaData, _) = try? await URLSession.shared.data(from: shaURL),
-                  let expectedHex = String(data: shaData, encoding: .utf8),
-                  verifySHA256(data: archiveData, expectedHex: expectedHex) else {
-                return .failed("Проверка SHA-256 не пройдена — установка прервана.")
-            }
+        onProgress("Проверяю SHA-256 и подпись Ed25519...")
+        guard let (shaData, shaResponse) = try? await URLSession.shared.data(from: shaURL),
+              (shaResponse as? HTTPURLResponse)?.statusCode == 200,
+              let expectedHex = String(data: shaData, encoding: .utf8),
+              verifySHA256(data: archiveData, expectedHex: expectedHex) else {
+            return .failed("Проверка SHA-256 не пройдена — установка прервана.")
         }
-
-        // Verify Ed25519 signature if trusted keys are configured
-        if !trustedPublicKeysBase64.isEmpty {
-            onProgress("Проверяю криптографическую подпись Ed25519...")
-            guard let sigURLStr = release.sigDownloadURL,
-                  let sigURL = URL(string: sigURLStr),
-                  let (sigData, _) = try? await URLSession.shared.data(from: sigURL),
-                  verifyEd25519(data: archiveData, signatureData: sigData) else {
-                return .failed("Проверка подписи Ed25519 не пройдена — установка прервана.")
-            }
+        guard let (sigData, sigResponse) = try? await URLSession.shared.data(from: sigURL),
+              (sigResponse as? HTTPURLResponse)?.statusCode == 200,
+              verifyEd25519(data: archiveData, signatureData: sigData) else {
+            return .failed("Проверка подписи Ed25519 не пройдена — установка прервана.")
         }
 
         let stagingRoot = FileManager.default.temporaryDirectory
@@ -217,6 +227,11 @@ public final class GitHubReleaseUpdater: Sendable {
             guard FileManager.default.isExecutableFile(atPath: stagedApp.appendingPathComponent("Contents/MacOS/CliClaApp").path) else {
                 try? FileManager.default.removeItem(at: stagingRoot)
                 return .failed("В архиве не найден CliCla.app/Contents/MacOS/CliClaApp.")
+            }
+
+            guard Self.preservesSigningIdentity(installed: "/Applications/CliCla.app", replacement: stagedApp.path) else {
+                try? FileManager.default.removeItem(at: stagingRoot)
+                return .failed("Подпись релиза отличается от установленной. Для сохранения разрешений обновите CliCla из локального репозитория.")
             }
 
             onProgress("Планирую атомарную подмену /Applications/CliCla.app и перезапуск...")

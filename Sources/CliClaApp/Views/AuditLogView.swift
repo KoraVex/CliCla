@@ -1,0 +1,88 @@
+import SwiftUI
+import CliClaCore
+
+struct AuditLogView: View {
+    @Bindable var vm: CleanerViewModel
+
+    private func t(_ ru: String, _ en: String) -> String {
+        L10n.t(ru, en, lang: vm.language)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            NeoPageHeader(
+                glyph: .ledger,
+                title: t("Журнал операций", "Audit Log"),
+                subtitle: t(
+                    "Полная история Dry-Run проверок и реальных операций очистки.",
+                    "Complete history of Dry-Run checks and real cleanup operations."
+                ),
+                metric: vm.auditHistory.isEmpty ? nil : "\(vm.auditHistory.count)",
+                accent: NeoTheme.cobalt
+            )
+
+            if vm.auditHistory.isEmpty {
+                NeoEmptyState(
+                    glyph: .ledger,
+                    title: t("Журнал пуст", "Audit Log Is Empty"),
+                    description: t(
+                        "После первого Dry-Run или очистки здесь появятся все выполненные действия.",
+                        "All Dry-Run and cleanup operations will appear here after your first run."
+                    )
+                )
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(vm.auditHistory) { entry in
+                            NeoRowCard(accentBar: entry.succeeded ? NeoTheme.phosphor : NeoTheme.crimson) {
+                                HStack(alignment: .top, spacing: 10) {
+                                    NeoIcon(
+                                        glyph: entry.succeeded ? .check : .close,
+                                        size: 13,
+                                        color: entry.succeeded ? NeoTheme.phosphor : NeoTheme.crimson
+                                    )
+                                    .padding(.top, 2)
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            NeoTag(
+                                                text: entry.dryRun ? t("ТЕСТ", "DRY-RUN") : t("ОЧИСТКА", "CLEAN"),
+                                                color: entry.dryRun ? NeoTheme.cobalt : NeoTheme.crimson,
+                                                inverted: !entry.dryRun
+                                            )
+                                            Text(entry.actionDescription)
+                                                .font(NeoTheme.heading(12.5))
+                                                .foregroundStyle(NeoTheme.ink)
+                                        }
+                                        Text(entry.path)
+                                            .font(NeoTheme.micro(11))
+                                            .foregroundStyle(NeoTheme.inkMuted)
+                                            .lineLimit(1)
+                                        if let delta = entry.observedDelta {
+                                            Text(t("Изменение свободного места ", "Free space change ") + ByteFormat.delta(delta))
+                                                .font(NeoTheme.micro(11))
+                                        }
+                                        Text(entry.message)
+                                            .font(NeoTheme.body(11.5, weight: .regular))
+                                            .foregroundStyle(NeoTheme.inkMuted)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(ByteFormat.string(entry.estimatedBytes))
+                                            .font(NeoTheme.heading(13).monospacedDigit())
+                                            .foregroundStyle(NeoTheme.ink)
+                                        Text(entry.timestamp, style: .date)
+                                            .font(NeoTheme.micro(10))
+                                            .foregroundStyle(NeoTheme.inkMuted)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(18)
+                }
+            }
+        }
+        .task { await vm.loadHistory() }
+    }
+}

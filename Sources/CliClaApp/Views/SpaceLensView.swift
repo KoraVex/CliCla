@@ -4,6 +4,7 @@ import CliClaCore
 
 struct SpaceLensView: View {
     @Bindable var vm: CleanerViewModel
+    @State private var listOnly = false
     @State private var entryPendingTrash: SpaceLensEntry?
 
     private func t(_ ru: String, _ en: String) -> String {
@@ -40,144 +41,168 @@ struct SpaceLensView: View {
         let totalShown = vm.spaceLensEntries.reduce(Int64(0)) { $0 + $1.allocatedBytes }
 
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t("Space Lens — интерактивная карта папок", "Space Lens — Interactive Folder Map"))
-                            .font(.headline)
-                        Text(t(
-                            "Кликните по любой папке, чтобы провалиться внутрь и найти самые тяжёлые директории.",
-                            "Click any folder to drill down and pinpoint the heaviest directories."
-                        ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        vm.spaceLensGoUp()
-                    } label: {
-                        Label(t("Наверх", "Up"), systemImage: "arrow.up")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(vm.spaceLensPath == "/" || vm.isScanningSpaceLens)
-
-                    Button {
-                        Task { await vm.inspectSpaceLens(path: vm.spaceLensPath) }
-                    } label: {
-                        Label(
-                            vm.isScanningSpaceLens ? t("Сканирую...", "Scanning...") : t("Обновить", "Refresh"),
-                            systemImage: "arrow.clockwise"
-                        )
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(vm.isScanningSpaceLens)
+            NeoPageHeader(
+                glyph: .grid,
+                title: t("Карта папок", "Space Lens"),
+                subtitle: t(
+                    "От 1 МиБ · площадь по размеру на диске. Нажмите плитку папки, чтобы войти.",
+                    "From 1 MiB · area shows disk usage. Click a folder tile to explore."
+                ),
+                metric: vm.spaceLensEntries.isEmpty ? nil : "\(vm.spaceLensEntries.count) · \(ByteFormat.string(totalShown))",
+                accent: NeoTheme.cobalt
+            ) {
+                NeoButton(
+                    title: t("НАВЕРХ", "UP"),
+                    icon: .arrowUp,
+                    variant: .secondary,
+                    compact: true,
+                    disabled: vm.spaceLensPath == "/" || vm.isScanningSpaceLens
+                ) {
+                    vm.spaceLensGoUp()
                 }
 
-                // Breadcrumb bar
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(Array(breadcrumbs.enumerated()), id: \.offset) { idx, crumb in
-                            if idx > 0 {
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            Button(crumb.title) {
-                                Task { await vm.inspectSpaceLens(path: crumb.path) }
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                        Spacer(minLength: 12)
-                        Text("\(vm.spaceLensEntries.count) • \(ByteFormat.string(totalShown))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
+                NeoButton(
+                    title: vm.isScanningSpaceLens ? t("СКАН...", "SCAN...") : t("Обновить", "Refresh"),
+                    icon: .refresh,
+                    variant: .primary,
+                    compact: true,
+                    disabled: vm.isScanningSpaceLens
+                ) {
+                    Task { await vm.inspectSpaceLens(path: vm.spaceLensPath) }
                 }
             }
-            .padding(16)
 
-            Divider()
+            HStack {
+            NeoModes(labels: [t("Карта", "Map"), t("Список", "List")], second: $listOnly).padding(.leading, 18)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(Array(breadcrumbs.enumerated()), id: \.offset) { idx, crumb in
+                        if idx > 0 {
+                            NeoIcon(glyph: .chevronRight, size: 10, color: NeoTheme.inkMuted)
+                        }
+                        let isLast = idx == breadcrumbs.count - 1
+                        Button(crumb.title) {
+                            Task { await vm.inspectSpaceLens(path: crumb.path) }
+                        }
+                        .buttonStyle(.plain)
+                        .font(NeoTheme.label(11))
+                        .foregroundStyle(isLast ? NeoTheme.surface : NeoTheme.ink)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(isLast ? NeoTheme.ink : NeoTheme.surface)
+                        .overlay(Rectangle().strokeBorder(NeoTheme.border, lineWidth: 1.5))
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+            }
+            }
+            .background(NeoTheme.surfaceInset)
+            .overlay(
+                VStack {
+                    Spacer()
+                    Rectangle().fill(NeoTheme.border).frame(height: 1.5)
+                }
+            )
 
-            if vm.spaceLensEntries.isEmpty && !vm.isScanningSpaceLens {
-                ContentUnavailableView(
-                    t("Нет крупных элементов (≥ 1 МБ)", "No Large Items (≥ 1 MB)"),
-                    systemImage: "circle.hexagongrid",
-                    description: Text(vm.spaceLensPath)
+            if vm.isScanningSpaceLens {
+                ProgressView(t("Поиск…", "Searching…"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if vm.spaceLensEntries.isEmpty {
+                NeoEmptyState(
+                    glyph: .grid,
+                    title: t("Крупных элементов нет (≥ 1 МБ)", "No Large Items (≥ 1 MB)"),
+                    description: vm.spaceLensPath
                 )
             } else {
-                List(vm.spaceLensEntries) { entry in
-                    HStack(spacing: 12) {
-                        Image(systemName: entry.isDirectory ? "folder.fill" : "doc.fill")
-                            .font(.title3)
-                            .foregroundStyle(entry.isDirectory ? .blue : .secondary)
-                            .frame(width: 24)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(entry.name)
-                                    .font(.headline)
-                                    .lineLimit(1)
-                                Spacer()
-                                Text(String(format: "%.1f%%", entry.shareOfParent * 100))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                Text(ByteFormat.string(entry.allocatedBytes))
-                                    .font(.headline.monospacedDigit())
-                                    .frame(minWidth: 78, alignment: .trailing)
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        if !listOnly {
+                            SpaceTiles(entries: vm.spaceLensEntries, other: t("Остальные", "Others")) { entry in
+                                guard let entry else { listOnly = true; return }
+                                if entry.isDirectory {
+                                    Task { await vm.inspectSpaceLens(path: entry.path) }
+                                } else { vm.explainFile(entry.path) }
                             }
+                            .padding(.bottom, 6)
+                        }
+                        ForEach(vm.spaceLensEntries) { entry in
+                            let barColor = entry.isDirectory ? NeoTheme.cobalt : NeoTheme.amber
+                            NeoRowCard(accentBar: barColor) {
+                                HStack(spacing: 12) {
+                                    NeoIcon(
+                                        glyph: entry.isDirectory ? .folder : .fileHeavy,
+                                        size: 16,
+                                        color: barColor
+                                    )
 
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 3)
-                                        .fill(.secondary.opacity(0.14))
-                                    RoundedRectangle(cornerRadius: 3)
-                                        .fill(entry.isDirectory ? Color.blue.opacity(0.75) : Color.orange.opacity(0.75))
-                                        .frame(width: max(3, geo.size.width * min(1.0, entry.shareOfParent)))
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack(spacing: 8) {
+                                            Text(entry.name)
+                                                .font(NeoTheme.heading(13))
+                                                .foregroundStyle(NeoTheme.ink)
+                                                .lineLimit(1)
+                                            Spacer()
+                                            Text(String(format: "%.1f%%", entry.shareOfParent * 100))
+                                                .font(NeoTheme.micro(10.5).monospacedDigit())
+                                                .foregroundStyle(NeoTheme.inkMuted)
+                                            Text(ByteFormat.string(entry.allocatedBytes))
+                                                .font(NeoTheme.heading(13).monospacedDigit())
+                                                .foregroundStyle(NeoTheme.ink)
+                                                .frame(minWidth: 78, alignment: .trailing)
+                                        }
+
+                                        // Crisp Neo Bar
+                                        GeometryReader { geo in
+                                            ZStack(alignment: .leading) {
+                                                Rectangle()
+                                                    .fill(NeoTheme.surfaceInset)
+                                                    .overlay(Rectangle().strokeBorder(NeoTheme.borderSubtle, lineWidth: 1))
+                                                Rectangle()
+                                                    .fill(barColor)
+                                                    .frame(width: max(3, geo.size.width * min(1.0, entry.shareOfParent)))
+                                            }
+                                        }
+                                        .frame(height: 8)
+                                    }
+
+                                    if entry.isDirectory {
+                                        NeoButton(title: "", icon: .chevronRight, variant: .secondary, compact: true) {
+                                            Task { await vm.inspectSpaceLens(path: entry.path) }
+                                        }
+                                        .help(t("Открыть папку", "Open folder"))
+                                    }
+
+                                    InsightButton(language: vm.language) { vm.explainFile(entry.path) }
+                                    NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: entry.path)])
+                                    }
+                                    .help(t("Показать в Finder", "Reveal in Finder"))
+
+                                    NeoButton(
+                                        title: "",
+                                        icon: .trash,
+                                        variant: .danger,
+                                        compact: true,
+                                        disabled: vm.isCleaning
+                                    ) {
+                                        entryPendingTrash = entry
+                                    }
+                                    .help(t("Перенести в Корзину", "Move to Trash"))
                                 }
                             }
-                            .frame(height: 6)
-                        }
-
-                        if entry.isDirectory {
-                            Button {
-                                Task { await vm.inspectSpaceLens(path: entry.path) }
-                            } label: {
-                                Label(t("Открыть", "Open"), systemImage: "chevron.right")
-                                    .font(.caption)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) {
+                                if entry.isDirectory {
+                                    Task { await vm.inspectSpaceLens(path: entry.path) }
+                                }
                             }
-                            .buttonStyle(.bordered)
-                        }
-
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: entry.path)])
-                        } label: {
-                            Image(systemName: "folder")
-                        }
-                        .buttonStyle(.borderless)
-                        .help(t("Показать в Finder", "Reveal in Finder"))
-
-                        Button(role: .destructive) {
-                            entryPendingTrash = entry
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(vm.isDryRun ? .blue : .red)
-                        .disabled(vm.isCleaning)
-                    }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) {
-                        if entry.isDirectory {
-                            Task { await vm.inspectSpaceLens(path: entry.path) }
                         }
                     }
+                    .padding(18)
                 }
-                .listStyle(.inset)
             }
         }
-        .navigationTitle("Space Lens")
         .task {
             if vm.spaceLensEntries.isEmpty {
                 await vm.inspectSpaceLens(path: vm.spaceLensPath)
@@ -190,7 +215,7 @@ struct SpaceLensView: View {
             Button(t("Отмена", "Cancel"), role: .cancel) { entryPendingTrash = nil }
             if let entry = entryPendingTrash {
                 Button(
-                    vm.isDryRun ? "Dry-Run" : t("В Корзину (\(ByteFormat.string(entry.allocatedBytes)))", "Move to Trash (\(ByteFormat.string(entry.allocatedBytes)))"),
+                    t("В Корзину (\(ByteFormat.string(entry.allocatedBytes)))", "Move to Trash (\(ByteFormat.string(entry.allocatedBytes)))"),
                     role: .destructive
                 ) {
                     Task {
@@ -201,7 +226,7 @@ struct SpaceLensView: View {
             }
         } message: {
             if let entry = entryPendingTrash {
-                Text("\(entry.path)")
+                Text(entry.path)
             }
         }
     }

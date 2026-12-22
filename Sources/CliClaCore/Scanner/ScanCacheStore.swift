@@ -1,6 +1,8 @@
 import Foundation
 import SQLite3
 
+private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
 /// SQLite-backed store for incremental scan metadata snapshots and cached AI verdicts
 /// (so repeated audits of previously classified gray-zone paths cost 0 tokens).
 public actor ScanCacheStore {
@@ -69,7 +71,7 @@ public actor ScanCacheStore {
         sqlite3_exec(db, "BEGIN TRANSACTION;", nil, nil, nil)
         for node in nodes {
             sqlite3_reset(stmt)
-            sqlite3_bind_text(stmt, 1, (node.path as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(stmt, 1, (node.path as NSString).utf8String, -1, transient)
             sqlite3_bind_int64(stmt, 2, node.allocatedBytes)
             sqlite3_bind_int64(stmt, 3, Int64(node.fileCount))
             sqlite3_bind_double(stmt, 4, node.lastModified.timeIntervalSince1970)
@@ -108,17 +110,17 @@ public actor ScanCacheStore {
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return }
         defer { sqlite3_finalize(stmt) }
 
-        sqlite3_bind_text(stmt, 1, (sanitizedPath as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 2, (verdict.suggestedRisk as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 3, (verdict.category as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 4, (verdict.explanation as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 5, (verdict.consequence as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 6, (verdict.recommendedAction as NSString).utf8String, -1, nil)
+        sqlite3_bind_text(stmt, 1, (sanitizedPath as NSString).utf8String, -1, transient)
+        sqlite3_bind_text(stmt, 2, (verdict.suggestedRisk as NSString).utf8String, -1, transient)
+        sqlite3_bind_text(stmt, 3, (verdict.category as NSString).utf8String, -1, transient)
+        sqlite3_bind_text(stmt, 4, (verdict.explanation as NSString).utf8String, -1, transient)
+        sqlite3_bind_text(stmt, 5, (verdict.consequence as NSString).utf8String, -1, transient)
+        sqlite3_bind_text(stmt, 6, (verdict.recommendedAction as NSString).utf8String, -1, transient)
         sqlite3_bind_double(stmt, 7, Date().timeIntervalSince1970)
         sqlite3_step(stmt)
     }
 
-    public func cachedAIVerdict(for sanitizedPath: String, maxAgeDays: Int = 30) -> AIVerdict? {
+    public func cachedAIVerdict(for sanitizedPath: String, itemID: String, maxAgeDays: Int = 30) -> AIVerdict? {
         guard let db else { return nil }
         let sql = """
         SELECT suggested_risk, category, explanation, consequence, recommended_action, cached_at
@@ -128,7 +130,7 @@ public actor ScanCacheStore {
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return nil }
         defer { sqlite3_finalize(stmt) }
 
-        sqlite3_bind_text(stmt, 1, (sanitizedPath as NSString).utf8String, -1, nil)
+        sqlite3_bind_text(stmt, 1, (sanitizedPath as NSString).utf8String, -1, transient)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
 
         let cachedAt = sqlite3_column_double(stmt, 5)
@@ -140,7 +142,7 @@ public actor ScanCacheStore {
         }
 
         return AIVerdict(
-            itemId: sanitizedPath,
+            itemId: itemID,
             suggestedRisk: col(0),
             category: col(1),
             explanation: col(2),

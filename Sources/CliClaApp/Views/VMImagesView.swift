@@ -23,121 +23,113 @@ struct VMImagesView: View {
         let totalBytes = items.reduce(Int64(0)) { $0 + $1.allocatedBytes }
 
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t("Виртуальные машины", "Virtual Machines"))
-                            .font(.headline)
-                        Text(t(
-                            "Parallels, UTM, VMware Fusion, VirtualBox, Tart и Docker Desktop. Запущенные VM помечаются и защищены от случайного удаления.",
-                            "Parallels, UTM, VMware Fusion, VirtualBox, Tart, and Docker Desktop. Running VMs are flagged and protected."
-                        ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        Task { await vm.scanVMImages() }
-                    } label: {
-                        Label(
-                            vm.isScanningVMs ? t("Сканирую...", "Scanning...") : t("Обновить", "Refresh"),
-                            systemImage: "arrow.clockwise"
-                        )
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(vm.isScanningVMs)
-                }
-
-                HStack {
-                    Picker(t("Гипервизор", "Hypervisor"), selection: $selectedHypervisor) {
-                        Text(t("Все", "All")).tag(Optional<VMHypervisor>.none)
-                        ForEach(VMHypervisor.allCases) { hv in
-                            Text(hv.rawValue).tag(Optional(hv))
-                        }
-                    }
-                    .frame(maxWidth: 240)
-
-                    Spacer()
-
-                    Text("\(items.count) • \(ByteFormat.string(totalBytes, approximate: true))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+            NeoPageHeader(
+                glyph: .monitor,
+                title: t("Виртуальные машины", "Virtual Machines"),
+                subtitle: t(
+                    "Parallels, UTM, VMware Fusion, VirtualBox, Tart и Docker Desktop. Запущенные VM защищены.",
+                    "Parallels, UTM, VMware Fusion, VirtualBox, Tart, and Docker Desktop. Running VMs are protected."
+                ),
+                metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes, approximate: true))",
+                accent: NeoTheme.cobalt
+            ) {
+                NeoButton(
+                    title: vm.isScanningVMs ? t("СКАН...", "SCAN...") : t("Обновить", "Refresh"),
+                    icon: .refresh,
+                    variant: .primary,
+                    compact: true,
+                    disabled: vm.isScanningVMs
+                ) {
+                    Task { await vm.scanVMImages() }
                 }
             }
-            .padding(16)
 
-            Divider()
+            HStack {
+                Picker(t("Гипервизор", "Hypervisor"), selection: $selectedHypervisor) {
+                    Text(t("Все", "All")).tag(Optional<VMHypervisor>.none)
+                    ForEach(VMHypervisor.allCases) { hv in
+                        Text(hv.rawValue).tag(Optional(hv))
+                    }
+                }
+                .frame(maxWidth: 240)
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(NeoTheme.surfaceInset)
+            .overlay(
+                VStack {
+                    Spacer()
+                    Rectangle().fill(NeoTheme.border).frame(height: 1.5)
+                }
+            )
 
-            if items.isEmpty && !vm.isScanningVMs {
-                ContentUnavailableView(
-                    t("Виртуальных машин не найдено", "No Virtual Machines Found"),
-                    systemImage: "desktopcomputer",
-                    description: Text(t(
+            if items.isEmpty && vm.isScanningVMs {
+                ProgressView(t("Поиск…", "Searching…"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if items.isEmpty {
+                NeoEmptyState(
+                    glyph: .monitor,
+                    title: t("Виртуальных машин не найдено", "No Virtual Machines Found"),
+                    description: t(
                         "Сканируются ~/Parallels, UTM, VMware Fusion, VirtualBox, ~/.tart/vms и Docker.raw.",
                         "Scans ~/Parallels, UTM, VMware Fusion, VirtualBox, ~/.tart/vms, and Docker.raw."
-                    ))
+                    )
                 )
             } else {
-                List(items) { rec in
-                    HStack(spacing: 12) {
-                        Image(systemName: "desktopcomputer")
-                            .font(.title3)
-                            .foregroundStyle(rec.isRunning ? .orange : .blue)
-                            .frame(width: 24)
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(items) { rec in
+                            let accent = rec.isRunning ? NeoTheme.amber : NeoTheme.cobalt
+                            NeoRowCard(accentBar: accent) {
+                                HStack(spacing: 12) {
+                                    NeoIcon(glyph: .monitor, size: 17, color: accent)
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(rec.name)
-                                    .font(.headline)
-                                Text(rec.hypervisor.rawValue)
-                                    .font(.caption2.bold())
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(.blue.opacity(0.16), in: Capsule())
-                                    .foregroundStyle(.blue)
-                                if rec.isRunning {
-                                    Text(t("Запущена", "Running"))
-                                        .font(.caption2.bold())
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 1)
-                                        .background(.orange.opacity(0.18), in: Capsule())
-                                        .foregroundStyle(.orange)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text(rec.name)
+                                                .font(NeoTheme.heading(13))
+                                                .foregroundStyle(NeoTheme.ink)
+                                            NeoTag(text: rec.hypervisor.rawValue, color: NeoTheme.cobalt)
+                                            if rec.isRunning {
+                                                NeoTag(text: t("ЗАПУЩЕНА", "RUNNING"), color: NeoTheme.amber, inverted: true)
+                                            }
+                                        }
+                                        Text(rec.path)
+                                            .font(NeoTheme.micro(11))
+                                            .foregroundStyle(NeoTheme.inkMuted)
+                                            .lineLimit(1)
+                                            .textSelection(.enabled)
+                                    }
+
+                                    Spacer()
+
+                                    Text(ByteFormat.string(rec.allocatedBytes, approximate: true))
+                                        .font(NeoTheme.heading(13.5).monospacedDigit())
+                                        .foregroundStyle(NeoTheme.ink)
+
+                                    NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rec.path)])
+                                    }
+                                    .help(t("Показать в Finder", "Reveal in Finder"))
+
+                                    NeoButton(
+                                        title: t("УДАЛИТЬ", "TRASH"),
+                                        icon: .trash,
+                                        variant: .danger,
+                                        compact: true,
+                                        disabled: rec.isRunning || vm.isCleaning
+                                    ) {
+                                        vmPendingTrash = rec
+                                    }
                                 }
                             }
-                            Text(rec.path)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
                         }
-
-                        Spacer()
-
-                        Text(ByteFormat.string(rec.allocatedBytes, approximate: true))
-                            .font(.headline.monospacedDigit())
-
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rec.path)])
-                        } label: {
-                            Image(systemName: "folder")
-                        }
-                        .buttonStyle(.borderless)
-
-                        Button(role: .destructive) {
-                            vmPendingTrash = rec
-                        } label: {
-                            Label(vm.isDryRun ? "Dry-Run" : t("В Корзину", "Trash"), systemImage: "trash")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(vm.isDryRun ? .blue : .red)
-                        .disabled(rec.isRunning || vm.isCleaning)
                     }
-                    .padding(.vertical, 4)
+                    .padding(18)
                 }
-                .listStyle(.inset)
             }
         }
-        .navigationTitle(t("Виртуальные машины", "Virtual Machines"))
         .task {
             if vm.vmImages.isEmpty {
                 await vm.scanVMImages()
@@ -150,7 +142,7 @@ struct VMImagesView: View {
             Button(t("Отмена", "Cancel"), role: .cancel) { vmPendingTrash = nil }
             if let rec = vmPendingTrash {
                 Button(
-                    vm.isDryRun ? "Dry-Run" : t("В Корзину (\(ByteFormat.string(rec.allocatedBytes, approximate: true)))", "Move to Trash (\(ByteFormat.string(rec.allocatedBytes, approximate: true)))"),
+                    t("В Корзину (\(ByteFormat.string(rec.allocatedBytes, approximate: true)))", "Move to Trash (\(ByteFormat.string(rec.allocatedBytes, approximate: true)))"),
                     role: .destructive
                 ) {
                     Task {

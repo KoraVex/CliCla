@@ -32,7 +32,7 @@ public enum AIProviderKind: String, Codable, Sendable, CaseIterable, Identifiabl
     public var defaultModel: String {
         switch self {
         case .openAI: return "gpt-4o-mini"
-        case .anthropic: return "claude-3-5-haiku-latest"
+        case .anthropic: return "claude-haiku-4-5-20251001"
         case .gemini: return "gemini-2.5-flash"
         case .openRouter: return "google/gemini-2.5-flash"
         case .localEndpoint: return "qwen2.5:7b"
@@ -41,22 +41,38 @@ public enum AIProviderKind: String, Codable, Sendable, CaseIterable, Identifiabl
 }
 
 public struct AIConfig: Codable, Sendable, Equatable {
-    public var provider: AIProviderKind
-    public var endpointURL: String
+    public var provider: AIProviderKind {
+        didSet {
+            if provider != oldValue {
+                apiKey = ""
+                endpointURL = provider.defaultBaseURL
+                model = provider.defaultModel
+            }
+        }
+    }
+    public var endpointURL: String {
+        didSet { if endpointURL != oldValue { apiKey = "" } }
+    }
+    public var respondInEnglish = false
     public var model: String
-    public var apiKey: String
+    public var apiKey: String = ""
+
+    // Credentials never participate in preferences or exported configuration.
+    private enum CodingKeys: String, CodingKey {
+        case provider, endpointURL, model, isEnabled
+    }
     public var isEnabled: Bool
 
     public init(
         provider: AIProviderKind = .openRouter,
-        endpointURL: String = AIProviderKind.openRouter.defaultBaseURL,
-        model: String = AIProviderKind.openRouter.defaultModel,
+        endpointURL: String? = nil,
+        model: String? = nil,
         apiKey: String = "",
         isEnabled: Bool = false
     ) {
         self.provider = provider
-        self.endpointURL = endpointURL
-        self.model = model
+        self.endpointURL = endpointURL ?? provider.defaultBaseURL
+        self.model = model ?? provider.defaultModel
         self.apiKey = apiKey
         self.isEnabled = isEnabled
     }
@@ -70,6 +86,9 @@ public struct SanitizedGrayZoneItem: Codable, Sendable, Equatable {
     public let daysSinceModified: Int
     public let topChildren: [String]
     public let isOpenByProcess: Bool
+    public let reproducible: Bool
+    public let inCacheTree: Bool
+    public let recentlyModified: Bool
     public let hasGitRepo: Bool
 
     public init(
@@ -80,7 +99,10 @@ public struct SanitizedGrayZoneItem: Codable, Sendable, Equatable {
         daysSinceModified: Int,
         topChildren: [String],
         isOpenByProcess: Bool,
-        hasGitRepo: Bool
+        hasGitRepo: Bool,
+        reproducible: Bool = false,
+        inCacheTree: Bool = false,
+        recentlyModified: Bool = false
     ) {
         self.itemId = itemId
         self.sanitizedPath = sanitizedPath
@@ -90,6 +112,9 @@ public struct SanitizedGrayZoneItem: Codable, Sendable, Equatable {
         self.topChildren = topChildren
         self.isOpenByProcess = isOpenByProcess
         self.hasGitRepo = hasGitRepo
+        self.reproducible = reproducible
+        self.inCacheTree = inCacheTree
+        self.recentlyModified = recentlyModified
     }
 }
 
@@ -101,7 +126,7 @@ public struct SanitizedPayload: Sendable, Equatable {
     /// Byte-exact UTF-8 JSON buffer that will be displayed in Payload Inspector AND sent verbatim to AI.
     public let exactJSONString: String
 
-    public init(
+    init(
         items: [SanitizedGrayZoneItem],
         originalPathById: [String: String],
         blockedPathsCount: Int,

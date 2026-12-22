@@ -6,11 +6,15 @@ public struct ProjectArtifactRecord: Identifiable, Codable, Sendable, Hashable {
     public let projectName: String
     public let projectPath: String
     public let artifactName: String
+    public let scannedIdentity: FileIdentity?
     public let artifactPath: String
     public let ecosystem: String
     public let allocatedBytes: Int64
     public let inactiveDays: Int
     public let activeProcesses: [String]
+
+    public let isProtected: Bool
+    public let hasLockfile: Bool
 
     public var isActive: Bool { !activeProcesses.isEmpty }
 
@@ -22,16 +26,21 @@ public struct ProjectArtifactRecord: Identifiable, Codable, Sendable, Hashable {
         ecosystem: String,
         allocatedBytes: Int64,
         inactiveDays: Int,
-        activeProcesses: [String] = []
+        activeProcesses: [String] = [],
+        isProtected: Bool = false,
+        hasLockfile: Bool = false
     ) {
         self.projectName = projectName
         self.projectPath = projectPath
         self.artifactName = artifactName
+        self.scannedIdentity = FileIdentity(path: artifactPath)
         self.artifactPath = artifactPath
         self.ecosystem = ecosystem
         self.allocatedBytes = allocatedBytes
         self.inactiveDays = inactiveDays
         self.activeProcesses = activeProcesses
+        self.isProtected = isProtected || !activeProcesses.isEmpty
+        self.hasLockfile = hasLockfile
     }
 }
 
@@ -81,7 +90,7 @@ public final class ProjectArtifactsScanner: Sendable {
         scanner: DiskScanner = DiskScanner(),
         openFiles: ContextEnricher.OpenFilesSnapshot? = nil,
         minBytes: Int64 = 20 * 1024 * 1024,
-        maxDepth: Int = 5
+        maxDepth: Int = 12
     ) -> [ProjectArtifactRecord] {
         let fm = FileManager.default
         let expandedRoots = Array(Set(
@@ -94,6 +103,7 @@ public final class ProjectArtifactsScanner: Sendable {
             let projectPath: String
             let artifactPath: String
             let signature: ArtifactSignature
+            let locked: Bool
         }
 
         var candidates: [Candidate] = []
@@ -103,18 +113,32 @@ public final class ProjectArtifactsScanner: Sendable {
             var stack: [(String, Int)] = [(root, 0)]
             while let (dirPath, depth) = stack.popLast() {
                 guard visitedDirs.insert(dirPath).inserted else { continue }
-                guard let entries = try? fm.contentsOfDirectory(atPath: dirPath) else { continue }
+                guard let entries = autoreleasepool(invoking: { try? fm.contentsOfDirectory(atPath: dirPath) }) else { continue }
                 let entrySet = Set(entries)
 
                 for name in entries {
-                    let childPath = (dirPath as NSString).appendingPathComponent(name)
+                    let childPath = dirPath + "/" + name
                     var st = stat()
                     guard lstat(childPath, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { continue }
 
                     if let sig = Self.signatureByName[name] {
-                        let hasMarker = sig.requiredSiblingMarkers.contains { entrySet.contains($0) }
+                        func regular(_ name: String) -> Bool {
+                            var file = stat()
+                            return entrySet.contains(name) && lstat(dirPath + "/" + name, &file) == 0 &&
+                                file.st_mode & S_IFMT == S_IFREG
+                        }
+                        let hasMarker = sig.requiredSiblingMarkers.contains(where: regular)
                         if hasMarker {
-                            candidates.append(Candidate(projectPath: dirPath, artifactPath: childPath, signature: sig))
+                            let locks: [String]
+                            switch name {
+                            case ".venv", "venv": locks = ["uv.lock", "poetry.lock", "Pipfile.lock"]
+                            case "target": locks = ["Cargo.lock"]
+                            case ".build": locks = ["Package.resolved"]
+                            case "Pods": locks = ["Podfile.lock"]
+                            default: locks = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"]
+                            }
+                            candidates.append(Candidate(projectPath: dirPath, artifactPath: childPath,
+                                                        signature: sig, locked: locks.contains(where: regular)))
                         }
                         continue
                     }
@@ -156,7 +180,10 @@ public final class ProjectArtifactsScanner: Sendable {
                 ecosystem: cand.signature.ecosystem,
                 allocatedBytes: measured.allocatedBytes,
                 inactiveDays: inactiveDays,
-                activeProcesses: procs
+                activeProcesses: procs,
+                isProtected: measured.containsRepository || measured.inaccessibleCount > 0
+                    || ContextEnricher.protectedByRepository(cand.artifactPath),
+                hasLockfile: cand.locked
             )
             collected.append(record)
         }
@@ -165,8 +192,8 @@ public final class ProjectArtifactsScanner: Sendable {
     }
 
     public func buildRemovalFinding(for record: ProjectArtifactRecord) -> Finding {
-        let risk: RiskLevel = record.isActive ? .review : .safe
-        var warnings: [String] = []
+        let risk: RiskLevel = record.isProtected ? .personal : .review
+        var warnings: [String] = record.hasLockfile ? [] : ["Не найден файл фиксации версий зависимостей."]
         if record.isActive {
             warnings.append("Проект используется процессами: \(record.activeProcesses.joined(separator: ", "))")
         }
@@ -177,13 +204,13 @@ public final class ProjectArtifactsScanner: Sendable {
             estimatedBytes: record.allocatedBytes,
             risk: risk,
             source: .deterministicRule,
-            explanation: "Регенерируемая папка сборки \(record.ecosystem); проект не изменялся \(record.inactiveDays) дн.",
-            consequence: "Зависимости и артефакты пересоберутся штатной командой (\(record.ecosystem)).",
+            explanation: "Папка сборки \(record.ecosystem); оценка простоя по метаданным \(record.inactiveDays) дн.",
+            consequence: "Проверьте локальные изменения и доступность зависимостей перед повторной сборкой.",
             action: .moveToTrash,
             context: EnrichmentContext(openByProcesses: record.activeProcesses),
             warnings: warnings,
             isSelected: false
-        )
+        ).matchingSnapshot(record.scannedIdentity)
     }
 
     private func projectLastActivityDate(projectPath: String, fallback: Date) -> Date {

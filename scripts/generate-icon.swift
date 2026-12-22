@@ -8,7 +8,7 @@ guard args.count >= 2 else {
     exit(1)
 }
 let iconsetPath = args[1]
-try? FileManager.default.createDirectory(atPath: iconsetPath, withIntermediateDirectories: true)
+try FileManager.default.createDirectory(atPath: iconsetPath, withIntermediateDirectories: true)
 
 let sizes: [(String, Int)] = [
     ("icon_16x16.png", 16),
@@ -23,88 +23,105 @@ let sizes: [(String, Int)] = [
     ("icon_512x512@2x.png", 1024)
 ]
 
-func renderIcon(size: Int) -> Data? {
-    let s = CGFloat(size)
-    let colorSpace = CGColorSpaceCreateDeviceRGB()
-    guard let ctx = CGContext(
-        data: nil, width: size, height: size,
-        bitsPerComponent: 8, bytesPerRow: 0,
-        space: colorSpace,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ) else { return nil }
+enum IconError: Error { case renderingFailed(Int) }
 
-    let inset = s * 0.08
-    let rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-    let radius = rect.width * 0.225
-    let squircle = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+func renderIcon(size: Int) throws -> Data {
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+                              bytesPerRow: 0, space: space,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { throw IconError.renderingFailed(size) }
 
-    // Deep slate-indigo to electric teal gradient background
+    // Work in a 1024 pt canvas, with the origin at the top left.
+    let scale = CGFloat(size) / 1024
+    ctx.translateBy(x: 0, y: CGFloat(size))
+    ctx.scaleBy(x: scale, y: -scale)
+    ctx.translateBy(x: 512, y: 512)
+    ctx.rotate(by: size == 16 ? 0 : -5 * .pi / 180)
+    ctx.translateBy(x: -512, y: -512)
+    let yellow = CGColor(srgbRed: 253/255, green: 200/255, blue: 0, alpha: 1)
+    let paper = CGColor(srgbRed: 1, green: 0.965, blue: 0.79, alpha: 1)
+    let ink = CGColor(gray: 0, alpha: 1)
+    let small = size <= 32
+    let stroke: CGFloat = size == 16 ? 58 : small ? 40 : 32
+    ctx.setLineJoin(.round)
+    ctx.setStrokeColor(ink)
+    ctx.setLineWidth(stroke)
+
+    func paint(_ path: CGPath, _ color: CGColor, outline: Bool = false) {
+        ctx.setFillColor(color)
+        ctx.addPath(path)
+        ctx.drawPath(using: outline ? .fillStroke : .fill)
+    }
+
+    // The backing keeps its continuous corners even where the sticker curls up.
+    func sticker(folded: Bool) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 382, y: 106))
+        path.addLine(to: CGPoint(x: 596, y: 106))
+        path.addCurve(to: CGPoint(x: 872, y: 382), control1: CGPoint(x: 815, y: 106), control2: CGPoint(x: 872, y: 163))
+        if folded {
+            path.addLine(to: CGPoint(x: 872, y: 622))
+            path.addCurve(to: CGPoint(x: 626, y: 872), control1: CGPoint(x: 872, y: 711), control2: CGPoint(x: 715, y: 872))
+        } else {
+            path.addLine(to: CGPoint(x: 872, y: 596))
+            path.addCurve(to: CGPoint(x: 596, y: 872), control1: CGPoint(x: 872, y: 815), control2: CGPoint(x: 815, y: 872))
+        }
+        path.addLine(to: CGPoint(x: 382, y: 872))
+        path.addCurve(to: CGPoint(x: 106, y: 596), control1: CGPoint(x: 163, y: 872), control2: CGPoint(x: 106, y: 815))
+        path.addLine(to: CGPoint(x: 106, y: 382))
+        path.addCurve(to: CGPoint(x: 382, y: 106), control1: CGPoint(x: 106, y: 163), control2: CGPoint(x: 163, y: 106))
+        path.closeSubpath()
+        return path
+    }
+
     ctx.saveGState()
-    ctx.addPath(squircle)
-    ctx.clip()
-
-    let colors = [
-        CGColor(red: 0.07, green: 0.11, blue: 0.22, alpha: 1.0),
-        CGColor(red: 0.11, green: 0.28, blue: 0.48, alpha: 1.0),
-        CGColor(red: 0.12, green: 0.56, blue: 0.62, alpha: 1.0)
-    ] as CFArray
-    if let grad = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0.0, 0.55, 1.0]) {
-        ctx.drawLinearGradient(
-            grad,
-            start: CGPoint(x: rect.minX, y: rect.maxY),
-            end: CGPoint(x: rect.maxX, y: rect.minY),
-            options: []
-        )
-    }
-
-    // Subtle glass highlight arc at top
-    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.09))
-    ctx.fillEllipse(in: CGRect(x: rect.minX - rect.width * 0.1, y: rect.midY, width: rect.width * 1.2, height: rect.height * 0.8))
+    ctx.translateBy(x: 42, y: 54)
+    paint(sticker(folded: false), ink, outline: true)
     ctx.restoreGState()
-
-    // Crisp minimalist storage ring + clean sparkle glyph
-    let center = CGPoint(x: s / 2, y: s / 2)
-    let ringR = rect.width * 0.29
-    let strokeW = max(1.5, s * 0.068)
-
-    // Background track ring
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.22))
-    ctx.setLineWidth(strokeW)
-    ctx.addArc(center: center, radius: ringR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-    ctx.strokePath()
-
-    // Active cleaned arc (270 deg)
-    ctx.setStrokeColor(CGColor(red: 0.45, green: 0.96, blue: 0.85, alpha: 1.0))
-    ctx.setLineWidth(strokeW)
-    ctx.setLineCap(.round)
-    ctx.addArc(center: center, radius: ringR, startAngle: .pi * 0.25, endAngle: .pi * 1.65, clockwise: false)
-    ctx.strokePath()
-
-    // 4-point AI sparkle star in the upper-right opening of the ring
-    let starCenter = CGPoint(x: center.x + ringR * 0.62, y: center.y + ringR * 0.62)
-    let starR = rect.width * 0.14
-    let innerR = starR * 0.30
-    let star = CGMutablePath()
-    for i in 0..<8 {
-        let angle = CGFloat(i) * (.pi / 4.0)
-        let r = (i % 2 == 0) ? starR : innerR
-        let pt = CGPoint(x: starCenter.x + cos(angle) * r, y: starCenter.y + sin(angle) * r)
-        if i == 0 { star.move(to: pt) } else { star.addLine(to: pt) }
+    paint(sticker(folded: !small), yellow, outline: true)
+    if !small {
+        let fold = CGMutablePath()
+        fold.move(to: CGPoint(x: 626, y: 872))
+        fold.addCurve(to: CGPoint(x: 872, y: 622), control1: CGPoint(x: 735, y: 857), control2: CGPoint(x: 601, y: 678))
+        fold.addCurve(to: CGPoint(x: 626, y: 872), control1: CGPoint(x: 872, y: 711), control2: CGPoint(x: 715, y: 872))
+        fold.closeSubpath()
+        paint(fold, paper, outline: true)
     }
-    star.closeSubpath()
-    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.96))
-    ctx.addPath(star)
-    ctx.fillPath()
 
-    guard let cgImg = ctx.makeImage() else { return nil }
-    let rep = NSBitmapImageRep(cgImage: cgImg)
-    return rep.representation(using: .png, properties: [:])
+    // A wide drive with a curved separation between the lid and the front panel.
+    if !small { ctx.translateBy(x: -8, y: -12) }
+    let lid = CGMutablePath()
+    lid.move(to: CGPoint(x: 247, y: 486))
+    lid.addLine(to: CGPoint(x: 317, y: 338))
+    lid.addQuadCurve(to: CGPoint(x: 401, y: 285), control: CGPoint(x: 340, y: 285))
+    lid.addLine(to: CGPoint(x: 577, y: 285))
+    lid.addQuadCurve(to: CGPoint(x: 661, y: 338), control: CGPoint(x: 638, y: 285))
+    lid.addLine(to: CGPoint(x: 731, y: 486))
+    lid.addQuadCurve(to: CGPoint(x: 628, y: 460), control: CGPoint(x: 697, y: 460))
+    lid.addLine(to: CGPoint(x: 350, y: 460))
+    lid.addQuadCurve(to: CGPoint(x: 247, y: 486), control: CGPoint(x: 281, y: 460))
+    lid.closeSubpath()
+    paint(lid, ink)
+
+    let frontY: CGFloat = small ? 518 : 492
+    paint(CGPath(roundedRect: CGRect(x: 230, y: frontY, width: 518, height: 190),
+                 cornerWidth: 94, cornerHeight: 94, transform: nil), ink)
+    let count = size == 16 ? 2 : small ? 3 : 4
+    let width: CGFloat = size == 16 ? 62 : small ? 44 : 33
+    for i in 0..<count {
+        let x = 660 - width - CGFloat(i) * width * 1.65
+        paint(CGPath(roundedRect: CGRect(x: x, y: frontY + 54, width: width, height: 82),
+                     cornerWidth: width/2, cornerHeight: width/2, transform: nil), yellow)
+    }
+
+    guard let image = ctx.makeImage(),
+          let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    else { throw IconError.renderingFailed(size) }
+    return png
 }
 
-for (filename, sz) in sizes {
-    if let png = renderIcon(size: sz) {
-        let url = URL(fileURLWithPath: iconsetPath).appendingPathComponent(filename)
-        try? png.write(to: url)
-    }
+for (filename, size) in sizes {
+    let url = URL(fileURLWithPath: iconsetPath).appendingPathComponent(filename)
+    try renderIcon(size: size).write(to: url)
 }
-print("Generated iconset at \(iconsetPath)")

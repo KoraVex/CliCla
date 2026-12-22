@@ -10,116 +10,133 @@ struct MonitorView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(t("Фоновый страж (statfs-дельта)", "Background Guard (statfs delta)"))
-                            .font(.title2.bold())
-                        Text(t(
-                            "Проверяет свободное место раз в \(vm.monitorSettings.intervalMinutes) мин (~0% CPU, без FSEvents-шторма). Дифф-скан запускается только при просадке места.",
-                            "Checks free space every \(vm.monitorSettings.intervalMinutes) min (~0% CPU, no FSEvents storm). Diff scan runs only when free space drops."
-                        ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        Task { await vm.runGrowthDiffNow() }
-                    } label: {
-                        Label(
-                            vm.isCheckingGrowth ? t("Проверяю...", "Checking...") : t("Проверить рост сейчас", "Check Growth Now"),
-                            systemImage: "chart.line.uptrend.xyaxis"
-                        )
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(vm.isCheckingGrowth)
-                }
-
-                GroupBox(t("Параметры мониторинга", "Monitoring Settings")) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle(t("Включить фоновый мониторинг в Menu Bar", "Enable background monitoring in Menu Bar"), isOn: $vm.monitorSettings.isEnabled)
-                        Stepper(
-                            t("Интервал проверки: каждые \(vm.monitorSettings.intervalMinutes) мин", "Check interval: every \(vm.monitorSettings.intervalMinutes) min"),
-                            value: $vm.monitorSettings.intervalMinutes, in: 5...120, step: 5
-                        )
-                        Stepper(
-                            t("Порог просадки для дифф-скана: \(vm.monitorSettings.dropThresholdMB) МБ", "Drop threshold for diff scan: \(vm.monitorSettings.dropThresholdMB) MB"),
-                            value: $vm.monitorSettings.dropThresholdMB, in: 250...10000, step: 250
-                        )
-                        Stepper(
-                            t("Предупреждать, если свободно меньше: \(vm.monitorSettings.lowSpaceWarningGB) ГБ", "Warn when free space is below: \(vm.monitorSettings.lowSpaceWarningGB) GB"),
-                            value: $vm.monitorSettings.lowSpaceWarningGB, in: 5...100, step: 5
-                        )
-                    }
-                    .padding(6)
-                }
-
-                GroupBox(t("Растущие папки (относительно прошлого SQLite-снимка)", "Growing Folders (vs. previous SQLite snapshot)")) {
-                    if vm.recentGrowthDeltas.isEmpty {
-                        Text(t(
-                            "Значимого роста папок (≥ 10 МБ) с прошлого сканирования пока не зафиксировано.",
-                            "No significant folder growth (≥ 10 MB) detected since the last scan."
-                        ))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(8)
-                    } else {
-                        VStack(spacing: 8) {
-                            ForEach(vm.recentGrowthDeltas.prefix(15)) { delta in
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(delta.name).font(.headline)
-                                        Text(delta.path)
-                                            .font(.caption.monospaced())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Text("+\(ByteFormat.string(delta.deltaBytes))")
-                                            .font(.headline.monospacedDigit())
-                                            .foregroundStyle(.orange)
-                                        Text("\(t("всего", "total")) \(ByteFormat.string(delta.currentBytes))")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Button {
-                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: delta.path)])
-                                    } label: {
-                                        Image(systemName: "folder")
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                                Divider()
-                            }
-                        }
-                        .padding(6)
-                    }
-                }
-
-                if !vm.monitorAlerts.isEmpty {
-                    GroupBox(t("Последние уведомления стража", "Recent Guard Alerts")) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(vm.monitorAlerts) { alert in
-                                HStack {
-                                    Image(systemName: "bell.badge.fill")
-                                        .foregroundStyle(.orange)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(alert.summary).font(.subheadline)
-                                        Text(alert.timestamp, style: .relative)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(6)
-                    }
+        VStack(spacing: 0) {
+            NeoPageHeader(
+                glyph: .pulse,
+                title: t("Монитор роста", "Growth Monitor"),
+                subtitle: t(
+                    "Отслеживает, какие папки растут, когда на диске становится меньше места.",
+                    "See which folders grow when free space drops."
+                ),
+                accent: NeoTheme.cobalt
+            ) {
+                NeoButton(
+                    title: vm.isCheckingGrowth ? t("ПРОВЕРКА...", "CHECKING...") : t("ПРОВЕРИТЬ РОСТ", "CHECK GROWTH"),
+                    icon: .pulse,
+                    variant: .primary,
+                    compact: true,
+                    disabled: vm.isCheckingGrowth
+                ) {
+                    Task { await vm.runGrowthDiffNow() }
                 }
             }
-            .padding(24)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    NeoPanel(title: t("ПАРАМЕТРЫ МОНИТОРИНГА", "MONITORING PARAMETERS"), accent: NeoTheme.cobalt, padding: 14) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Text(t("Следить за диском в фоне", "Background monitoring in Menu Bar"))
+                                    .font(NeoTheme.body(12.5))
+                                    .foregroundStyle(NeoTheme.ink)
+                                Spacer()
+                                NeoToggle(label: t("Фоновый мониторинг", "Background monitoring"), isOn: $vm.monitorSettings.isEnabled, onColor: NeoTheme.phosphor, offColor: NeoTheme.slate)
+                            }
+
+                            Rectangle().fill(NeoTheme.borderSubtle).frame(height: 1)
+
+                            Stepper(
+                                t("Интервал проверки: каждые \(vm.monitorSettings.intervalMinutes) мин", "Check interval: every \(vm.monitorSettings.intervalMinutes) min"),
+                                value: $vm.monitorSettings.intervalMinutes, in: 5...120, step: 5
+                            )
+                            .font(NeoTheme.body(12).monospacedDigit())
+
+                            Stepper(
+                                t("Сравнить папки, если свободное место сократилось на \(vm.monitorSettings.dropThresholdMB) МБ", "Drop threshold for diff scan: \(vm.monitorSettings.dropThresholdMB) MB"),
+                                value: $vm.monitorSettings.dropThresholdMB, in: 250...10000, step: 250
+                            )
+                            .font(NeoTheme.body(12).monospacedDigit())
+
+                            Stepper(
+                                t("Предупреждать, если свободно меньше: \(vm.monitorSettings.lowSpaceWarningGB) ГБ", "Warn when free space is below: \(vm.monitorSettings.lowSpaceWarningGB) GB"),
+                                value: $vm.monitorSettings.lowSpaceWarningGB, in: 5...100, step: 5
+                            )
+                            .font(NeoTheme.body(12).monospacedDigit())
+                        }
+                    }
+
+                    NeoPanel(
+                        title: t("РАСТУЩИЕ ПАПКИ // СРАВНЕНИЕ", "GROWING FOLDERS // SQLITE DIFF"),
+                        badge: "\(vm.recentGrowthDeltas.count)",
+                        accent: NeoTheme.amber,
+                        padding: 12
+                    ) {
+                        if vm.recentGrowthDeltas.isEmpty {
+                            Text(t(
+                                "Значимого роста папок (≥ 10 МБ) с прошлого сканирования не зафиксировано.",
+                                "No significant folder growth (≥ 10 MB) detected since the last scan."
+                            ))
+                            .font(NeoTheme.body(12, weight: .regular))
+                            .foregroundStyle(NeoTheme.inkMuted)
+                            .padding(6)
+                        } else {
+                            VStack(spacing: 8) {
+                                ForEach(vm.recentGrowthDeltas.prefix(15)) { delta in
+                                    NeoRowCard(accentBar: NeoTheme.amber) {
+                                        HStack(spacing: 12) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(delta.name)
+                                                    .font(NeoTheme.heading(13))
+                                                    .foregroundStyle(NeoTheme.ink)
+                                                Text(delta.path)
+                                                    .font(NeoTheme.micro(11))
+                                                    .foregroundStyle(NeoTheme.inkMuted)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer()
+                                            VStack(alignment: .trailing, spacing: 2) {
+                                                Text("+\(ByteFormat.string(delta.deltaBytes))")
+                                                    .font(NeoTheme.heading(13).monospacedDigit())
+                                                    .foregroundStyle(NeoTheme.amber)
+                                                Text("\(t("ВСЕГО", "TOTAL")) \(ByteFormat.string(delta.currentBytes))")
+                                                    .font(NeoTheme.micro(10).monospacedDigit())
+                                                    .foregroundStyle(NeoTheme.inkMuted)
+                                            }
+                                            NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
+                                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: delta.path)])
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !vm.monitorAlerts.isEmpty {
+                        NeoPanel(title: t("ПОСЛЕДНИЕ УВЕДОМЛЕНИЯ", "RECENT ALERTS"), badge: "\(vm.monitorAlerts.count)", accent: NeoTheme.amber, padding: 12) {
+                            VStack(spacing: 6) {
+                                ForEach(vm.monitorAlerts) { alert in
+                                    NeoRowCard(accentBar: NeoTheme.amber) {
+                                        HStack(alignment: .top, spacing: 10) {
+                                            NeoIcon(glyph: .warning, size: 14, color: NeoTheme.amber)
+                                                .padding(.top, 2)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(alert.summary)
+                                                    .font(NeoTheme.body(12))
+                                                    .foregroundStyle(NeoTheme.ink)
+                                                Text(alert.timestamp, style: .relative)
+                                                    .font(NeoTheme.micro(10))
+                                                    .foregroundStyle(NeoTheme.inkMuted)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
         }
-        .navigationTitle(t("Монитор роста", "Growth Monitor"))
     }
 }
