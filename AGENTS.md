@@ -8,6 +8,7 @@
 - `docs/architecture/pipeline-and-safety.md` — 6-слойный пайплайн, APFS-метрики, TCC/FDA, инварианты безопасности.
 - `docs/features/updater.md` — `update.sh`, `LocalRepoUpdater`, `GitHubReleaseUpdater`, хэширование `app.sha256`.
 - `docs/development/build-and-release.md` — сборка, `swift test`, DMG, Developer ID и нотаризация.
+- `docs/development/website.md` — сайт: сборка, тексты, связь с кодом программы.
 - `CHANGELOG.md` — пользовательская история релизов (`## [X.Y.Z]`).
 
 ## 2. Жёсткие инварианты (нарушать запрещено)
@@ -26,6 +27,7 @@ bash -n update.sh scripts/build-app.sh scripts/build-dmg.sh scripts/sign-and-not
 swift test
 swift build -c release --product CliClaApp
 ./update.sh --check --no-pull
+node website/build.mjs --check
 ```
 
 ## 4. Подводные камни окружения
