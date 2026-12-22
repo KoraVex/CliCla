@@ -288,11 +288,18 @@ enum SimilarScan {
         look.colors = colors.enumerated().filter { $0.offset % 4 != 3 }.map { Float($0.element) }
         var shades = [Int](repeating: 0, count: 256)
         full.withUnsafeBufferPointer { for value in $0 { shades[Int(value)] += 1 } }
-        look.exact = (1..<255).map { shades[$0-1] + shades[$0] + shades[$0+1] }.max()! * 100 > full.count * 35
+        var peak = 0
+        for i in 1..<255 { peak = max(peak, shades[i - 1] + shades[i] + shades[i + 1]) }
+        look.exact = peak * 100 > full.count * 35
         // Almost colorless pictures are usually paper, even when no text was recognized.
-        let chroma = stride(from: 0, to: look.colors.count, by: 3).reduce(Float(0)) { sum, i in
-            sum + max(look.colors[i], look.colors[i+1], look.colors[i+2]) - min(look.colors[i], look.colors[i+1], look.colors[i+2])
-        } / 16
+        // Plain loops: older compilers give up on the same sum written as one expression.
+        var chroma: Float = 0
+        for i in stride(from: 0, to: look.colors.count, by: 3) {
+            let r = look.colors[i], g = look.colors[i + 1], b = look.colors[i + 2]
+            let high: Float = max(r, g, b), low: Float = min(r, g, b)
+            chroma += high - low
+        }
+        chroma /= 16
         look.exact = look.exact || chroma < 14
         return look
     }
