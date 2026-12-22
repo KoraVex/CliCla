@@ -44,6 +44,14 @@ public struct DuplicateGroup: Identifiable, Codable, Sendable, Hashable {
         return fileSizeBytes * Int64(files.count - 1)
     }
 
+    /// Copies that can go to the Trash while the suggested one stays.
+    public var extraCopies: [DuplicateFileItem] {
+        let own = files.filter { !$0.isReadOnly }
+        // The suggested file may be gone after a manual choice. One copy stays all the same.
+        guard let keep = own.first(where: \.isSuggestedKeep) ?? own.first else { return [] }
+        return own.filter { $0.path != keep.path }
+    }
+
     public init(sha256Hex: String, fileSizeBytes: Int64, files: [DuplicateFileItem]) {
         self.sha256Hex = sha256Hex
         self.fileSizeBytes = fileSizeBytes
@@ -86,7 +94,8 @@ public final class DuplicatesScanner: Sendable {
         collect(roots: roots, minBytes: minBytes, maxDepth: maxDepth, maxGroups: maxGroups, extended: false)
     }
 
-    /// Inventory only. A matching file inside a package cannot safely replace a personal copy.
+    /// Whole home folder. A matching file inside a package cannot safely replace a personal copy,
+    /// so only groups with several personal copies can be cleaned.
     public func scanExtended(home: String = NSHomeDirectory()) -> [DuplicateGroup] {
         collect(roots: [home], minBytes: 1024 * 1024, maxDepth: .max, maxGroups: .max, extended: true)
     }
@@ -183,16 +192,18 @@ public final class DuplicatesScanner: Sendable {
                         if $0.path.count != $1.path.count { return $0.path.count < $1.path.count }
                         return $0.path < $1.path
                     }
-                    let readOnly = extended || sorted.contains(where: { $0.service })
-                    let items = sorted.enumerated().map { index, e in
+                    // App and repository files are never removed here and never count as the copy that stays.
+                    let personal = sorted.filter { !$0.service }
+                    let keep = personal.count > 1 ? personal[0].path : nil
+                    let items = sorted.map { e in
                         DuplicateFileItem(
                             path: e.path,
                             name: e.name,
                             sizeBytes: e.size,
                             lastModified: e.modDate,
-                            isSuggestedKeep: !readOnly && index == 0,
+                            isSuggestedKeep: e.path == keep,
                             isServiceCopy: e.service,
-                            isReadOnly: readOnly
+                            isReadOnly: keep == nil
                         )
                     }
                     collected.append(DuplicateGroup(sha256Hex: hashHex, fileSizeBytes: sorted[0].size, files: items))
@@ -236,11 +247,10 @@ public final class DuplicatesScanner: Sendable {
         for group in groups {
             let selected = group.files.filter { paths.contains($0.path) }
             guard !selected.isEmpty else { continue }
-            guard !group.files.contains(where: { $0.isReadOnly }) else { return false }
             func unchanged(_ file: DuplicateFileItem) -> Bool {
                 Self.fullSHA256(path: file.path, expectedSize: group.fileSizeBytes) == group.sha256Hex
             }
-            guard group.files.contains(where: { !paths.contains($0.path) && unchanged($0) }),
+            guard group.files.contains(where: { !$0.isReadOnly && !paths.contains($0.path) && unchanged($0) }),
                   selected.allSatisfy(unchanged) else { return false }
             checked.formUnion(selected.map(\.path))
         }

@@ -14,7 +14,7 @@ struct CheckReclaimableSpaceIntent: AppIntent {
         let safeStr = ByteFormat.string(report.safeReclaimableBytes, approximate: true)
         let freeStr = ByteFormat.string(report.metrics.availableBytes)
         return .result(
-            dialog: "CliCla: \(safeStr) safe to clean (Group A). Real free space: \(freeStr)."
+            dialog: "CliCla: \(safeStr) safe to clean. Real free space: \(freeStr)."
         )
     }
 }

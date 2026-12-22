@@ -14,13 +14,13 @@ struct PayloadInspectorSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(t("ИНСПЕКТОР ОТПРАВКИ // UTF-8 JSON", "PAYLOAD INSPECTOR // UTF-8 JSON"))
+                    Text(t("Что увидит ИИ", "What AI sees"))
                         .font(NeoTheme.display(15))
                         .foregroundStyle(NeoTheme.ink)
                     if let payload {
                         Text(t(
-                            "ЭЛЕМЕНТОВ: \(payload.items.count) · ЗАБЛОКИРОВАНО: \(payload.blockedPathsCount) · PII: \(payload.redactedSegmentsCount)",
-                            "ITEMS: \(payload.items.count) · BLOCKED: \(payload.blockedPathsCount) · PII: \(payload.redactedSegmentsCount)"
+                            "Папок: \(payload.items.count) · не отправляется: \(payload.blockedPathsCount) · скрыто личных данных: \(payload.redactedSegmentsCount)",
+                            "Folders: \(payload.items.count) · not sent: \(payload.blockedPathsCount) · personal details hidden: \(payload.redactedSegmentsCount)"
                         ))
                         .font(NeoTheme.micro(10.5).monospacedDigit())
                         .foregroundStyle(NeoTheme.inkMuted)
@@ -34,8 +34,8 @@ struct PayloadInspectorSheet: View {
             }
 
             Text(t(
-                "При запросе этот JSON передаётся без изменений как сообщение пользователя. При полном совпадении с кэшем данные остаются на Mac.",
-                "This exact JSON is the user message. A complete cache hit skips the network request."
+                "Ровно этот текст получит ИИ, если вы запустите анализ. Личные данные в нём скрыты.",
+                "AI receives exactly this text if you run the analysis. Personal details are hidden."
             ))
             .font(NeoTheme.body(11.5, weight: .regular))
             .foregroundStyle(NeoTheme.inkMuted)

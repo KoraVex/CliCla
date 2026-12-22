@@ -132,8 +132,8 @@ public actor DiskMonitor {
         self.lastSampledAvailableBytes = current
 
         let dropBytes = max(0, previous - current)
-        let dropThresholdBytes = Int64(settings.dropThresholdMB) * 1024 * 1024
-        let lowSpaceBytes = Int64(settings.lowSpaceWarningGB) * 1024 * 1024 * 1024
+        let dropThresholdBytes = Int64(settings.dropThresholdMB) * 1_000_000
+        let lowSpaceBytes = Int64(settings.lowSpaceWarningGB) * 1_000_000_000
 
         let crossedLowSpace = previous >= lowSpaceBytes && current < lowSpaceBytes
         guard dropBytes > 0, dropBytes >= dropThresholdBytes || crossedLowSpace else {

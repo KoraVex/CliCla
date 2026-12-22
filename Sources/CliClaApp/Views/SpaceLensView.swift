@@ -43,7 +43,7 @@ struct SpaceLensView: View {
         VStack(spacing: 0) {
             NeoPageHeader(
                 glyph: .grid,
-                title: t("Карта папок", "Space Lens"),
+                title: t("Карта папок", "Folder Map"),
                 subtitle: t(
                     "Три уровня вложенности сразу. Площадь показывает место на диске.",
                     "Three levels at once. Area shows the space used on disk."
@@ -234,9 +234,9 @@ struct SpaceLensView: View {
 
     private var basket: some View {
         let bytes = vm.lensBasket.reduce(Int64(0)) { $0 + $1.allocatedBytes }
-        return NeoActionBar(title: t("В сборщике: \(vm.lensBasket.count) · ", "Collected: \(vm.lensBasket.count) · ") + ByteFormat.string(bytes),
+        return NeoActionBar(title: t("Выбрано: \(vm.lensBasket.count) · ", "Selected: \(vm.lensBasket.count) · ") + ByteFormat.string(bytes),
                             detail: vm.lensBasket.map(\.name).joined(separator: ", ")) {
-            NeoButton(title: t("Очистить сборщик", "Empty collector"), compact: true) { vm.clearBasket() }
+            NeoButton(title: t("Снять выбор", "Clear"), compact: true) { vm.clearBasket() }
             NeoButton(title: t("В Корзину", "Move to Trash"), icon: .trash, variant: .danger, compact: true,
                       disabled: vm.isCleaning) { pending = vm.lensBasket }
         }

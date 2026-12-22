@@ -33,10 +33,10 @@ struct UninstallerView: View {
         VStack(spacing: 0) {
             NeoPageHeader(
                 glyph: .appBox,
-                title: t("Деинсталлятор", "App Uninstaller"),
+                title: t("Удаление программ", "App Uninstaller"),
                 subtitle: t(
-                    "Находит связанные файлы по CFBundleIdentifier в Containers, Preferences, Caches и LaunchAgents.",
-                    "Finds related files by CFBundleIdentifier in Containers, Preferences, Caches, and LaunchAgents."
+                    "Удаляет программу вместе с её настройками, кэшами и другими файлами.",
+                    "Removes an app together with its settings, caches and other files."
                 ),
                 metric: filteredApps.isEmpty ? nil : "\(filteredApps.count) · \(ByteFormat.string(totalBytes))",
                 accent: NeoTheme.cobalt
@@ -61,17 +61,17 @@ struct UninstallerView: View {
             } else if vm.installedApps.isEmpty {
                 NeoEmptyState(
                     glyph: .appBox,
-                    title: t("Список приложений не загружен", "App List Not Loaded"),
+                    title: t("Список программ не загружен", "App List Not Loaded"),
                     description: t(
-                        "Сканирует /Applications и находит связанные хвосты в ~/Library.",
-                        "Scans /Applications and locates related leftovers in ~/Library."
+                        "CliCla найдёт программы и файлы, которые они хранят отдельно.",
+                        "CliCla finds apps and the files they keep elsewhere."
                     )
                 )
             } else {
                 HStack(spacing: 0) {
                     // Left App List Pane
                     VStack(spacing: 0) {
-                        NeoSearchField(text: $searchText, placeholder: t("Имя или Bundle ID...", "Name or Bundle ID..."))
+                        NeoSearchField(text: $searchText, placeholder: t("Поиск программы...", "Search apps..."))
                             .padding(12)
 
                         Rectangle().fill(NeoTheme.border).frame(height: 1.5)
@@ -95,12 +95,12 @@ struct UninstallerView: View {
                                                             .foregroundStyle(NeoTheme.ink)
                                                             .lineLimit(1)
                                                         if app.protected {
-                                                            NeoTag(text: t("ЗАЩИТА", "LOCKED"), color: NeoTheme.slate)
+                                                            NeoTag(text: t("ЗАЩИЩЕНО", "PROTECTED"), color: NeoTheme.slate)
                                                         } else if app.isRunning {
-                                                            NeoTag(text: t("ЗАПУЩЕНО", "RUN"), color: NeoTheme.phosphor)
+                                                            NeoTag(text: t("ОТКРЫТО", "OPEN"), color: NeoTheme.phosphor)
                                                         }
                                                     }
-                                                    Text("\(t("хвостов", "leftovers")): \(app.relatedPaths.count)")
+                                                    Text("\(t("связанных файлов", "related files")): \(app.relatedPaths.count)")
                                                         .font(NeoTheme.micro(10))
                                                         .foregroundStyle(NeoTheme.inkMuted)
                                                 }
@@ -128,9 +128,9 @@ struct UninstallerView: View {
                     } else {
                         NeoEmptyState(
                             glyph: .appBox,
-                            title: t("Выберите приложение", "Select an App"),
+                            title: t("Выберите программу", "Select an App"),
                             description: t(
-                                "Справа появятся приложение и все связанные файлы из ~/Library.",
+                                "Здесь появятся все связанные с ней файлы.",
                                 "The app bundle and all related files in ~/Library will appear here."
                             )
                         )
@@ -152,7 +152,7 @@ struct UninstallerView: View {
                 await vm.scanInstalledApps()
             }
         }
-        .neoConfirm(t("Удалить приложение и выбранные объекты?", "Uninstall app and selected items?"), isPresented: Binding(
+        .neoConfirm(t("Удалить программу и выбранные файлы?", "Uninstall app and selected items?"), isPresented: Binding(
             get: { appPendingUninstall != nil }, set: { if !$0 { appPendingUninstall = nil } }),
             confirm: t("В Корзину", "Move to Trash") + " (\(ByteFormat.string(appPendingUninstall.map(chosenBytes) ?? 0)))",
             language: vm.language,
@@ -173,7 +173,7 @@ struct UninstallerView: View {
     private func appDetailPane(_ app: InstalledAppRecord) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                NeoPanel(title: t("ИНСПЕКТОР ПРИЛОЖЕНИЯ", "APP INSPECTOR"), badge: ByteFormat.string(app.totalBytes), padding: 14) {
+                NeoPanel(title: t("О ПРОГРАММЕ", "APP DETAILS"), badge: ByteFormat.string(app.totalBytes), padding: 14) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top, spacing: 12) {
                             NeoAppIconView(appPath: app.appPath, size: 42)
@@ -196,8 +196,8 @@ struct UninstallerView: View {
                         }
 
                         HStack(spacing: 10) {
-                            statBox(t("БАНДЛ", "BUNDLE"), ByteFormat.string(app.appBytes))
-                            statBox("\(t("ХВОСТЫ", "LEFTOVERS")) (\(app.relatedPaths.count))", ByteFormat.string(app.totalBytes - app.appBytes))
+                            statBox(t("ПРОГРАММА", "APP"), ByteFormat.string(app.appBytes))
+                            statBox("\(t("СВЯЗАННЫЕ ФАЙЛЫ", "RELATED FILES")) (\(app.relatedPaths.count))", ByteFormat.string(app.totalBytes - app.appBytes))
                             statBox(t("ВСЕГО", "TOTAL"), ByteFormat.string(app.totalBytes))
                         }
 
@@ -232,12 +232,12 @@ struct UninstallerView: View {
                 }
 
                 NeoPanel(
-                    title: t("СВЯЗАННЫЕ ФАЙЛЫ В ~/LIBRARY", "RELATED FILES IN ~/LIBRARY"),
+                    title: t("СВЯЗАННЫЕ ФАЙЛЫ", "RELATED FILES"),
                     badge: "\(app.relatedPaths.count)",
                     padding: 12
                 ) {
                     if app.relatedPaths.isEmpty {
-                        Text(t("Связанных хвостов в ~/Library не обнаружено.", "No related leftovers found in ~/Library."))
+                        Text(t("Связанных файлов не найдено.", "No related files found."))
                             .font(NeoTheme.body(12, weight: .regular))
                             .foregroundStyle(NeoTheme.inkMuted)
                     } else {

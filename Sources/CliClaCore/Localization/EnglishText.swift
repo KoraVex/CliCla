@@ -84,7 +84,7 @@ public enum EnglishText {
         Template("Заблокировано SafetyGuard: {t}", "Blocked by SafetyGuard: {t}"),
         Template("Симлинк ведёт в защищённый путь ({}): {t}", "The symlink leads to a protected path ({}): {t}"),
         Template("Защищённый системный или приватный путь ({}).", "Protected system or private path ({})."),
-        Template("Git-репозиторий содержит {t} — переведено в Группу C.", "The Git repository has {t}. Moved to Group C."),
+        Template("Git-репозиторий содержит {t} — удаление закрыто.", "The Git repository has {t}. Removal is off."),
         Template("Используется запущенным процессом ({}) — закройте приложение перед очисткой.",
                  "In use by a running process ({}). Close the app before cleaning."),
         Template("Виртуальная машина сейчас запущена ({}) — остановите её перед удалением.",
@@ -99,7 +99,7 @@ public enum EnglishText {
         Template("Ошибка launchctl bootout: {}", "launchctl bootout error: {}"),
         Template("Ошибка переноса в Корзину: {}", "Could not move to Trash: {}"),
         // AI, monitor, updater and iCloud messages
-        Template("Ошибка провайдера AI (HTTP {}).", "AI provider error (HTTP {})."),
+        Template("Ошибка сервиса ИИ (HTTP {}).", "AI provider error (HTTP {})."),
         Template("Папка {} выросла на +{s} (свободно {s}).", "Folder {} grew by +{s} ({s} free)."),
         Template("Свободное место уменьшилось на {s} (осталось {s}).", "Free space dropped by {s} ({s} left)."),
         Template("Мало свободного места на диске: осталось {s}.", "Low disk space: {s} left."),
@@ -118,7 +118,7 @@ public enum EnglishText {
         Template("{} · сеть", "{} · network"),
         Template("{} · журналы", "{} · logs"),
         Template("{} · обновления", "{} · updates"),
-        Template("{} · шейдеры", "{} · shaders"),
+        Template("{} · кэш графики", "{} · graphics cache"),
         Template("{} · модули Metal", "{} · Metal modules"),
         Template("Codex · браузер · {}", "Codex · browser · {}")
     ]
@@ -355,11 +355,11 @@ public enum EnglishText {
             "A pending Antigravity update was found. Wait for the installation to finish.",
 
         // MARK: MetalShaderCache and GoBuildCache
-        "Скомпилированные шейдеры. Сохранения, настройки и файлы программы хранятся отдельно.":
-            "Compiled shaders. Saves, settings and app files are stored separately.",
+        "Подготовленная графика (шейдеры). Сохранения, настройки и файлы программы хранятся отдельно.":
+            "Prepared graphics (shaders). Saves, settings and app files are stored separately.",
         "Программа запущена. Закройте её перед очисткой.": "The app is running. Close it before cleaning.",
-        "При следующем запуске шейдеры соберутся заново. Игра может загружаться дольше.":
-            "Shaders will be rebuilt on the next launch. A game may take longer to load.",
+        "При следующем запуске программа подготовит графику заново. Игра может загружаться дольше.":
+            "The app will prepare its graphics again on the next launch. A game may take longer to load.",
         "Кэш компиляции Go. Исходники, модули и компилятор остаются на месте.":
             "Go build cache. Sources, modules and the compiler stay in place.",
         "Завершите сборки. Следующая компиляция займёт больше времени.":
@@ -374,11 +374,11 @@ public enum EnglishText {
             "Check the contents and make sure you have another copy before moving it to the Trash.",
         "Агент будет корректно выгружен через `launchctl bootout` и перенесён в Корзину.":
             "The agent will be unloaded with `launchctl bootout` and moved to the Trash.",
-        "Обнаружены признаки локальных данных, репозитория или неполного обхода.":
-            "Signs of local data, a repository or an incomplete scan were found.",
-        "Владелец данных Application Support не установлен. Папка может использоваться локальной службой.":
-            "The owner of this Application Support data is unknown. A local service may be using the folder.",
-        "Сохранить. Удаление может привести к потере данных.": "Keep. Removing it may cause data loss.",
+        "Здесь могут быть ваши данные или проекты, либо часть папки не удалось прочитать.":
+            "This may hold your data or projects, or part of the folder could not be read.",
+        "Не удалось определить, какой программе принадлежат эти данные. Возможно, они ещё нужны.":
+            "Could not tell which app this data belongs to. It may still be needed.",
+        "При удалении данные могут потеряться, поэтому CliCla их не трогает.": "Removing it could lose data, so CliCla leaves it alone.",
 
         // MARK: SystemMetricsCollector
         "Локальные APFS-снимки Time Machine занимают скрытое пространство («Системные данные»).":
@@ -425,13 +425,13 @@ public enum EnglishText {
             "The local check could not confirm that the data can be recreated.",
         "Возможна потеря уникальных файлов. Удаление заблокировано.": "Unique files could be lost. Removal is blocked.",
         "Сохранить. Очистка заблокирована.": "Keep. Cleanup is blocked.",
-        "AI-оценка: проверьте перед удалением (автовыбор отключён).": "AI estimate: review before removing (auto-select is off).",
+        "Это подсказка ИИ. Проверьте сами перед удалением.": "This is an AI hint. Check it yourself before removing.",
 
-        "Включите AI и проверьте API-ключ.": "Turn on AI and check the API key.",
+        "Включите ИИ и проверьте API-ключ.": "Turn on AI and check the API key.",
         "Проверьте адрес провайдера. Локальный сервер должен работать на этом Mac.":
             "Check the provider address. A local server must run on this Mac.",
         "Укажите корректное имя модели.": "Enter a valid model name.",
-        "Неполный или некорректный ответ AI. Результаты не применены.": "Incomplete or invalid AI response. Results were not applied.",
+        "Неполный или некорректный ответ ИИ. Результаты не применены.": "Incomplete or invalid AI response. Results were not applied.",
         "Провайдер отклонил API-ключ или доступ к модели.": "The provider rejected the API key or access to the model.",
         "Проверьте модель и адрес API.": "Check the model and the API address.",
         "Достигнут лимит запросов или оплаты. Повторите позже.": "Request or billing limit reached. Try again later.",
@@ -439,7 +439,7 @@ public enum EnglishText {
         // MARK: Scan progress
         "Проверяю диск и открытые приложения...": "Scanning the disk and running apps...",
         "Применяю правила очистки...": "Applying cleanup rules...",
-        "Анализирую «серую зону» через AI (после PII-санитизации)...": "Reviewing the gray zone with AI (private data removed)...",
+        "ИИ анализирует нераспознанные папки...": "AI is reviewing unrecognized folders...",
         "Проверяю безопасность...": "Running safety checks...",
 
         // MARK: Updater

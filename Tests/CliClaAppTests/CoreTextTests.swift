@@ -8,6 +8,19 @@ final class CoreTextTests: XCTestCase {
                 source: .deterministicRule, explanation: "", consequence: "", action: .moveToTrash)
     }
 
+    @MainActor func testBulkSelectionSkipsHintsProtectedAndPermanentRemoval() {
+        func item(_ risk: RiskLevel, _ source: ClassificationSource = .deterministicRule, _ action: ActionKind = .moveToTrash) -> Finding {
+            Finding(path: "/tmp/\(UUID().uuidString)", displayName: "x", category: "", estimatedBytes: 0, risk: risk,
+                    source: source, explanation: "", consequence: "", action: action)
+        }
+        let vm = CleanerViewModel()
+        let safe = item(.safe), review = item(.review)
+        let skipped = [item(.review, .aiEstimate), item(.review, .deterministicRule, .directUnlink), item(.personal)]
+        vm.findings = [safe, review] + skipped
+        vm.selectAll(Set(vm.findings.map(\.id)))
+        XCTAssertEqual(Set(vm.selectedFindings.map(\.id)), [safe.id, review.id])
+    }
+
     func testSearchFindsBothLanguages() {
         let item = finding("Кэш пакетов npm", path: "/tmp/_cacache")
         for query in ["кэш пакетов", "PACKAGE cache", "разработки", "developer tools", "_cacache"] {

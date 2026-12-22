@@ -16,14 +16,14 @@ struct LaunchAgentsView: View {
         VStack(spacing: 0) {
             NeoPageHeader(
                 glyph: .bolt,
-                title: t("Автозагрузка", "Launch Agents"),
+                title: t("Автозагрузка", "Startup Items"),
                 subtitle: t(
-                    "Пользовательские агенты в ~/Library/LaunchAgents. Битые агенты сверху; выгрузка через `launchctl bootout`.",
-                    "User agents in ~/Library/LaunchAgents. Broken agents listed first; unloading runs `launchctl bootout`."
+                    "Программы, которые запускаются сами в фоне. Сверху те, у которых файл уже удалён.",
+                    "Programs that start by themselves in the background. Those with a missing file are listed first."
                 ),
                 metric: vm.launchAgents.isEmpty
                     ? nil
-                    : (brokenCount > 0 ? "\(vm.launchAgents.count) · \(brokenCount) \(t("БИТЫХ", "BROKEN"))" : "\(vm.launchAgents.count)"),
+                    : (brokenCount > 0 ? "\(vm.launchAgents.count) · \(brokenCount) \(t("БЕЗ ПРОГРАММЫ", "MISSING APP"))" : "\(vm.launchAgents.count)"),
                 accent: brokenCount > 0 ? NeoTheme.crimson : NeoTheme.cobalt
             ) {
                 NeoButton(title: t("Обновить", "Refresh"), icon: .refresh, variant: .secondary, compact: true) {
@@ -36,9 +36,9 @@ struct LaunchAgentsView: View {
             } else if vm.launchAgents.isEmpty {
                 NeoEmptyState(
                     glyph: .bolt,
-                    title: t("Агентов не найдено", "No Launch Agents Found"),
+                    title: t("Таких программ нет", "No Launch Agents Found"),
                     description: t(
-                        "В ~/Library/LaunchAgents нет пользовательских .plist файлов.",
+                        "Ни одна программа не добавляла себя в автозагрузку.",
                         "There are no user .plist files in ~/Library/LaunchAgents."
                     )
                 )
@@ -62,15 +62,15 @@ struct LaunchAgentsView: View {
                                                 .font(NeoTheme.heading(13))
                                                 .foregroundStyle(NeoTheme.ink)
                                             if !agent.programExists {
-                                                NeoTag(text: t("БИТЫЙ", "BROKEN"), color: NeoTheme.crimson, inverted: true)
+                                                NeoTag(text: t("ПРОГРАММА УДАЛЕНА", "APP MISSING"), color: NeoTheme.crimson, inverted: true)
                                             } else if agent.isLoaded {
-                                                NeoTag(text: t("АКТИВЕН", "ACTIVE"), color: NeoTheme.phosphor)
+                                                NeoTag(text: t("РАБОТАЕТ", "RUNNING"), color: NeoTheme.phosphor)
                                             }
                                             if agent.keepAlive {
-                                                NeoTag(text: t("АВТОРЕСТАРТ", "KEEPALIVE"), color: NeoTheme.amber)
+                                                NeoTag(text: t("ПЕРЕЗАПУСКАЕТСЯ САМА", "RESTARTS ITSELF"), color: NeoTheme.amber)
                                             }
                                             if agent.runAtLoad {
-                                                NeoTag(text: t("ПРИ ВХОДЕ", "RUN AT LOAD"), color: NeoTheme.cobalt)
+                                                NeoTag(text: t("ПРИ ВХОДЕ", "AT LOGIN"), color: NeoTheme.cobalt)
                                             }
                                         }
                                         if let prog = agent.programPath {
@@ -94,7 +94,7 @@ struct LaunchAgentsView: View {
                                     .help(t("Показать в Finder", "Reveal in Finder"))
 
                                     NeoButton(
-                                        title: t("Выгрузить", "Unload"),
+                                        title: t("Отключить", "Turn off"),
                                         icon: .trash,
                                         variant: .danger,
                                         compact: true
@@ -114,11 +114,11 @@ struct LaunchAgentsView: View {
                 await vm.refreshLaunchAgents()
             }
         }
-        .neoConfirm(t("Выгрузить агент автозапуска?", "Unload launch agent?"), isPresented: Binding(
+        .neoConfirm(t("Отключить автозапуск?", "Turn off this startup item?"), isPresented: Binding(
             get: { agentPendingRemoval != nil }, set: { if !$0 { agentPendingRemoval = nil } }),
-            confirm: t("Выгрузить и в Корзину", "Unload & Move to Trash"), language: vm.language,
+            confirm: t("Отключить", "Turn off"), language: vm.language,
             message: agentPendingRemoval.map { agent in
-                t("Будет выполнено `launchctl bootout` для \(agent.label), а файл .plist перенесён в Корзину.",
+                t("«\(agent.label)» перестанет запускаться сама. Файл автозапуска будет перенесён в Корзину, его можно вернуть.",
                   "`launchctl bootout` will run for \(agent.label) and its .plist file will be moved to Trash.")
             } ?? "") {
             if let agent = agentPendingRemoval { Task { await vm.removeLaunchAgent(agent) } }

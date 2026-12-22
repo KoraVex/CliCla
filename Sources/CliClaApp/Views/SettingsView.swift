@@ -16,7 +16,7 @@ struct SettingsView: View {
                 subtitle: t("Настройте проверку диска и поведение приложения.", "Customize disk checks and app behavior.")
             ) {
                 NeoSegments(options: [
-                    (.general, t("Основные", "General")), (.ai, t("Анализ AI", "AI analysis")),
+                    (.general, t("Основные", "General")), (.ai, t("Анализ ИИ", "AI analysis")),
                     (.safety, t("Защита", "Safety")), (.automation, t("Автоматизация", "Automation"))
                 ], selection: $vm.settingsPage)
             }
@@ -47,11 +47,11 @@ struct SettingsView: View {
 
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(t("Пользовательская база правил (rules.json)", "Custom rules database (rules.json)"))
+                                        Text(t("Свои правила очистки (для опытных)", "Custom cleanup rules (advanced)"))
                                             .font(NeoTheme.heading(12.5))
                                         Text(t(
-                                            "Откройте правила или создайте шаблон. Встроенные ограничения сохраняются.",
-                                            "Open rules or create a template. Built-in safety limits still apply."
+                                            "Файл rules.json можно изменить вручную. Встроенная защита продолжит работать.",
+                                            "You can edit the rules.json file by hand. Built-in protection still applies."
                                         ))
                                         .font(NeoTheme.micro(10.5))
                                         .foregroundStyle(NeoTheme.inkMuted)
@@ -82,33 +82,33 @@ struct SettingsView: View {
                             }
                         }
                     case .ai:
-                        NeoPanel(title: t("AI-ТРИАЖ СЕРОЙ ЗОНЫ", "GRAY-ZONE AI TRIAGE"), accent: NeoTheme.teal, padding: 14) {
+                        NeoPanel(title: t("АНАЛИЗ НЕРАСПОЗНАННЫХ ПАПОК С ИИ", "AI ANALYSIS OF UNRECOGNIZED FOLDERS"), accent: NeoTheme.teal, padding: 14) {
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack {
-                                    Text(t("Включить AI-классификацию нераспознанных папок", "Enable AI classification for unclassified folders"))
+                                    Text(t("Разрешить ИИ подсказывать, что это за папки", "Let AI suggest what these folders are"))
                                         .font(NeoTheme.body(12.5))
                                         .foregroundStyle(NeoTheme.ink)
                                     Spacer()
-                                    NeoToggle(label: t("Анализ AI", "AI analysis"), isOn: $vm.aiConfig.isEnabled, onColor: NeoTheme.teal, offColor: NeoTheme.slate)
+                                    NeoToggle(label: t("Анализ ИИ", "AI analysis"), isOn: $vm.aiConfig.isEnabled, onColor: NeoTheme.teal, offColor: NeoTheme.slate)
                                 }
 
                                 Rectangle().fill(NeoTheme.borderSubtle).frame(height: 1)
 
                                 HStack(spacing: 12) {
-                                    Text(t("Провайдер", "Provider"))
+                                    Text(t("Сервис ИИ", "AI service"))
                                         .font(NeoTheme.label(11.5))
                                         .frame(width: 110, alignment: .leading)
-                                    NeoSelect(label: t("Провайдер", "Provider"), showsLabel: false,
+                                    NeoSelect(label: t("Сервис ИИ", "AI service"), showsLabel: false,
                                               options: AIProviderKind.allCases.map { ($0, $0.displayName) },
                                               selection: $vm.aiConfig.provider)
                                 }
 
-                                fieldRow(t("Адрес API", "Endpoint URL"), text: $vm.aiConfig.endpointURL)
+                                fieldRow(t("Адрес сервиса", "Service address"), text: $vm.aiConfig.endpointURL)
                                     .disabled(vm.aiConfig.provider != .localEndpoint)
                                 fieldRow(t("Модель", "Model"), text: $vm.aiConfig.model)
-                                secureRow(t("API-ключ", "API Key"), placeholder: vm.aiConfig.provider == .localEndpoint
+                                secureRow(t("Ключ доступа (API)", "API key"), placeholder: vm.aiConfig.provider == .localEndpoint
                                           ? t("Не нужен для Ollama/LM Studio", "Not needed for Ollama/LM Studio")
-                                          : t("Вставьте ключ провайдера", "Paste the provider key"), text: $vm.aiConfig.apiKey)
+                                          : t("Вставьте ключ из личного кабинета сервиса", "Paste the key from your AI service account"), text: $vm.aiConfig.apiKey)
 
                                 HStack {
                                     NeoButton(title: t("Сохранить в Связке ключей", "Save to Keychain"), compact: true) {
@@ -132,7 +132,7 @@ struct SettingsView: View {
                                         } catch { vm.aiFeedback = error.localizedDescription }
                                     }
                                 }
-                                Text(t("Без сохранения ключ действует до смены адреса, провайдера или выхода из приложения.",
+                                Text(t("Без сохранения ключ действует до смены сервиса или выхода из приложения.",
                                        "Unsaved keys expire on address or provider change, or when you quit."))
                                     .font(NeoTheme.micro(11))
                                 HStack {
@@ -153,7 +153,7 @@ struct SettingsView: View {
                     case .safety:
                         NeoPanel(title: t("СПИСОК ИСКЛЮЧЕНИЙ", "IGNORE LIST"), badge: "\(vm.ignoredPaths.count)", padding: 14) {
                             if vm.ignoredPaths.isEmpty {
-                                Text(t("Исключённых путей нет. Нажмите значок скрытия рядом с любой находкой.", "No ignored paths. Click the hide icon next to any finding."))
+                                Text(t("Здесь появятся папки, которые вы попросили не трогать. Нажмите значок перечёркнутого глаза рядом с объектом.", "No ignored paths. Click the hide icon next to any finding."))
                                     .font(NeoTheme.body(12, weight: .regular))
                                     .foregroundStyle(NeoTheme.inkMuted)
                             } else {
@@ -180,15 +180,15 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 safetyBullet(
                                     glyph: .shieldCheck,
-                                    text: t("Потолок риска для AI: максимум Группа B (никогда не отмечается автоматически).", "LLM Risk Cap: AI verdicts are capped at Group B (never auto-selected).")
+                                    text: t("ИИ только подсказывает. Он не может отметить или удалить файл.", "AI only gives hints. It cannot mark or remove a file.")
                                 )
                                 safetyBullet(
                                     glyph: .lock,
-                                    text: t("Documents, Desktop, Downloads, .ssh, .aws и Keychains никогда не покидают Mac.", "Documents, Desktop, Downloads, .ssh, .aws, and Keychains never leave your Mac.")
+                                    text: t("Сведения о «Документах», «Рабочем столе», «Загрузках», ключах и паролях не отправляются в ИИ.", "Information about Documents, Desktop, Downloads, keys and passwords is never sent to AI.")
                                 )
                                 safetyBullet(
                                     glyph: .disk,
-                                    text: t("При полном совпадении пакета, модели и промпта запрос не нужен.", "Matching batches, models and prompts use the local cache.")
+                                    text: t("Прежний ответ ИИ хранится на Mac: тот же вопрос не отправляется дважды.", "AI answers are kept on this Mac, so the same question is not sent twice.")
                                 )
                             }
                         }

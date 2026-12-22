@@ -105,10 +105,10 @@ extension CleanerViewModel {
         let amount = ByteFormat.string(results.filter(\.succeeded).reduce(0) { $0 + $1.estimatedBytes })
         let summary: String
         if preview {
-            summary = L10n.t("Предпросмотр · найдено \(count) · для расписания \(items.count)", "Preview · found \(count) · schedulable \(items.count)", lang: language)
+            summary = L10n.t("Найдено кэшей: \(count). Подходят для расписания: \(items.count)", "Caches found: \(count). Suitable for the schedule: \(items.count)", lang: language)
         } else if simulate {
-            summary = L10n.t("Симуляция · прошли проверку \(passed) (\(amount)) · пропущено \(skipped) · ничего не перемещено",
-                             "Dry run · passed \(passed) (\(amount)) · skipped \(skipped) · nothing moved", lang: language)
+            summary = L10n.t("Пробный запуск · прошли проверку \(passed) (\(amount)) · пропущено \(skipped) · ничего не перемещено",
+                             "Test run · passed \(passed) (\(amount)) · skipped \(skipped) · nothing moved", lang: language)
         } else {
             summary = L10n.t("Проверено \(count) · в Корзину \(passed) (\(amount)) · пропущено \(skipped)",
                              "Checked \(count) · trashed \(passed) (\(amount)) · skipped \(skipped)", lang: language)
@@ -179,7 +179,7 @@ struct AutomationView: View {
     var body: some View {
         NeoPanel(title: t("КЭШИ ПО РАСПИСАНИЮ", "SCHEDULED CACHES"), padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(t("Проверка работает, пока CliCla запущена. Без выбранных папок выполняется только проверка.", "Runs while CliCla is open. With no folders selected, only a scan runs."))
+                Text(t("Работает, пока CliCla открыта. Если папки не выбраны, CliCla только проверяет и ничего не удаляет.", "Works while CliCla is open. With no folders selected it only scans and removes nothing."))
                 if needsReview {
                     Text(t("Прежнее расписание только проверяет диск. Выберите папки заново и подтвердите перенос в Корзину.", "Your previous schedule now scans only. Select folders again and confirm automatic transfers to Trash.")).bold()
                 }
@@ -189,18 +189,18 @@ struct AutomationView: View {
                     ForEach(active.paths.sorted(), id: \.self) { Text($0).font(NeoTheme.micro(11)) }
                 }
                 HStack(spacing: 10) {
-                    Text(t("Интервал", "Interval")).font(NeoTheme.label(11)).foregroundStyle(NeoTheme.inkMuted)
+                    Text(t("Проверять раз в", "Check every")).font(NeoTheme.label(11)).foregroundStyle(NeoTheme.inkMuted)
                     NeoSegments(options: [1, 7, 30].map { ($0, "\($0) " + t("дн.", $0 == 1 ? "day" : "days")) }, selection: $days)
                 }
-                Text(t("Только графические кэши и кэши скомпилированного кода закрытых приложений после 7 дней без изменений. Неизвестные файлы блокируют перенос всей папки.", "Only graphics and compiled code caches of closed apps after 7 idle days. Unknown files block the entire folder."))
+                Text(t("Подходят только кэши графики и кода закрытых программ, которые не менялись 7 дней. Если в папке есть незнакомые файлы, CliCla её не трогает.", "Only graphics and code caches of closed apps that have not changed for 7 days. A folder with unknown files is left alone."))
                 HStack {
-                    NeoButton(title: t("Предпросмотр", "Preview"), compact: true) {
+                    NeoButton(title: t("Найти кэши", "Find caches"), compact: true) {
                         chosen.removeAll()
                         Task {
                             didPreview = await vm.tickSchedule(preview: true)
                         }
                     }.disabled(vm.isScanning || vm.isCleaning || vm.isAnalyzingAI || vm.scheduleBusy)
-                    NeoButton(title: t("Симуляция", "Dry run"), compact: true) {
+                    NeoButton(title: t("Пробный запуск", "Test run"), compact: true) {
                         let draft = chosen
                         Task { await vm.tickSchedule(trial: draft) }
                     }.disabled(!didPreview || vm.scheduleBusy || vm.isCleaning || vm.isScanning)
@@ -222,7 +222,7 @@ struct AutomationView: View {
                 }
                 if didPreview { Text(vm.schedulePreviewStatus).font(NeoTheme.micro(11)) }
                 if didPreview && vm.schedulePreview.isEmpty {
-                    Text(t("Нет подходящих кэшей группы A для выбора. Можно сохранить проверку без очистки.", "No eligible group A caches to choose. You can save a scan-only schedule.")).font(NeoTheme.micro(11))
+                    Text(t("Подходящих кэшей нет. Можно сохранить расписание только для проверки.", "No suitable caches. You can save a scan-only schedule.")).font(NeoTheme.micro(11))
                 }
                 ForEach(vm.schedulePreview) { item in
                     NeoCheckRow(title: item.title(vm.language) + " · " + ByteFormat.string(item.estimatedBytes), isOn: Binding(get: { chosen.contains(item.path) }, set: {
@@ -244,10 +244,10 @@ struct AutomationView: View {
         }
         // macOS shows the menu item in the system language, not in the one chosen in Settings.
         let service = Bundle.main.localizedString(forKey: "Проверить в CliCla", value: nil, table: "ServicesMenu")
-        NeoPanel(title: t("FINDER И ОСТАТКИ", "FINDER & LEFTOVERS"), padding: 14) {
+        NeoPanel(title: t("FINDER И ОСТАТКИ ПРОГРАММ", "FINDER & APP LEFTOVERS"), padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(t("В Finder выберите файл, папку или приложение → Службы → \(service). Можно перетащить объект в окно.", "In Finder select a file, folder or app → Services → \(service), or drop it into this window."))
-                NeoCheckRow(title: t("Запоминать идентификаторы приложений для проверки остатков каждые 15 минут", "Remember app IDs to check for leftovers every 15 minutes"), isOn: $watch)
+                NeoCheckRow(title: t("Замечать удалённые программы и искать их остатки (раз в 15 минут)", "Notice removed apps and look for their leftovers (every 15 minutes)"), isOn: $watch)
                     .onChange(of: watch) { _, value in
                         if value { Task { await vm.tickSchedule(inventoryOnly: true) } }
                         else {

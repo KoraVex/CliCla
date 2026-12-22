@@ -31,9 +31,9 @@ struct FindingsListView: View {
     private var subtitle: String {
         switch risk {
         case .safe:
-            return t("Кэши, логи и временные файлы — часть удаляется безвозвратно.", "Caches, logs, and temporary files — some are permanently deleted.")
+            return t("Кэши, журналы и временные файлы. Программы создадут их заново.", "Caches, logs and temporary files. Apps will create them again.")
         case .review:
-            return t("Проверьте перед очисткой. Все AI-вердикты ограничены этим уровнем.", "Review before cleaning. All AI verdicts are capped at this level.")
+            return t("Обычно это можно удалить, но прочитайте, что изменится.", "Usually fine to remove, but read what will change first.")
         case .personal:
             return t("Личные папки и репозитории с несохранёнными изменениями. Защищены от удаления.", "Personal folders and repositories with unsaved changes. Protected from removal.")
         }
@@ -44,7 +44,9 @@ struct FindingsListView: View {
         let matching = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? allItems
             : allItems.filter { $0.matches(searchText) }
-        let items = trashOnly && risk != .personal ? matching.filter { $0.action == .moveToTrash && !$0.isBlockedBySafety } : matching
+        // The filter appears only when it changes something: some items here are deleted for good.
+        let canFilter = risk != .personal && allItems.contains { $0.action != .moveToTrash }
+        let items = trashOnly && canFilter ? matching.filter { $0.action == .moveToTrash && !$0.isBlockedBySafety } : matching
         let visible = Set(items.map(\.id))
         let hidden = vm.selectedFindings.filter { !visible.contains($0.id) }.count
         let totalBytes = items.reduce(Int64(0)) { $0 + $1.estimatedBytes }
@@ -57,9 +59,12 @@ struct FindingsListView: View {
                 metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes, approximate: true))",
                 accent: accentColor
             ) {
-                if risk == .safe && !items.isEmpty {
-                    NeoButton(title: t("Выбрать видимые", "Select visible"), variant: .secondary, compact: true) {
-                        vm.selectAllSafe(visible: visible)
+                let selectable = Set(items.filter(vm.canBulkSelect).map(\.id))
+                if !selectable.isEmpty {
+                    NeoButton(title: selectable.count < allItems.count
+                                ? t("Выбрать (\(selectable.count))", "Select (\(selectable.count))") : t("Выбрать все", "Select all"),
+                              icon: .check, compact: true, disabled: vm.isCleaning || items.allSatisfy { $0.isSelected || !selectable.contains($0.id) }) {
+                        vm.selectAll(selectable)
                     }
                 }
                 if !vm.selectedFindings.isEmpty {
@@ -71,12 +76,12 @@ struct FindingsListView: View {
 
             if !allItems.isEmpty {
                 HStack {
-                    if risk != .personal {
-                        NeoModes(labels: [t("Все", "All"), t("Только в Корзину", "Trash only")], second: $trashOnly)
+                    if canFilter {
+                        NeoModes(labels: [t("Все", "All"), t("Можно вернуть из Корзины", "Restorable from Trash")], second: $trashOnly)
                     }
                     NeoSearchField(
                         text: $searchText,
-                        placeholder: t("Фильтр по пути, категории или названию...", "Filter by path, category, or name...")
+                        placeholder: t("Поиск по названию или пути...", "Search name or path...")
                     )
                     .frame(maxWidth: 420)
                     Spacer()
@@ -87,7 +92,7 @@ struct FindingsListView: View {
             }
 
             if hidden > 0 {
-                Text(t("Вне списка выбрано ещё \(hidden). Подтверждение включает весь выбор.", "Also selected outside this list: \(hidden). Confirmation includes all selections."))
+                Text(t("Ещё выбрано в других разделах: \(hidden). Очистка затронет и их.", "Also selected in other sections: \(hidden). Cleanup includes them too."))
                     .font(NeoTheme.micro(11)).foregroundStyle(NeoTheme.amber)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18)
             }
@@ -138,6 +143,12 @@ private struct FindingNeoRow: View {
         L10n.t(ru, en, lang: language)
     }
 
+    /// Closing the app does not make a personal folder removable, so that advice is left out there.
+    private var shownWarnings: [String] {
+        guard item.risk == .personal, item.isBlockedBySafety else { return item.warnings }
+        return item.warnings.filter { !$0.hasPrefix("Используется запущенным процессом") }
+    }
+
     var body: some View {
         NeoRowCard(accentBar: item.isBlockedBySafety ? NeoTheme.crimson : accent, isSelected: item.isSelected) {
             HStack(alignment: .top, spacing: 12) {
@@ -155,10 +166,10 @@ private struct FindingNeoRow: View {
                             .font(NeoTheme.heading(13))
                             .foregroundStyle(NeoTheme.ink)
                         if item.source == .aiEstimate {
-                            NeoTag(text: t("AI-ОЦЕНКА", "AI ESTIMATE"), color: NeoTheme.teal)
+                            NeoTag(text: t("ПОДСКАЗКА ИИ", "AI HINT"), color: NeoTheme.teal)
                         }
                         if item.isBlockedBySafety {
-                            NeoTag(text: t("ЗАБЛОКИРОВАНО", "BLOCKED"), color: NeoTheme.crimson, inverted: true)
+                            NeoTag(text: t("ЗАЩИЩЕНО", "PROTECTED"), color: NeoTheme.crimson, inverted: true)
                         }
                     }
 
@@ -172,11 +183,12 @@ private struct FindingNeoRow: View {
                         .font(NeoTheme.body(11.5, weight: .regular))
                         .foregroundStyle(NeoTheme.ink)
 
-                    Text("\(t("ПОСЛЕДСТВИЯ", "IMPACT")): \(L10n.core(item.consequence, lang: language))")
+                    Text((item.isBlockedBySafety ? "" : t("Что изменится: ", "What changes: "))
+                         + L10n.core(item.consequence, lang: language))
                         .font(NeoTheme.micro(10.5))
                         .foregroundStyle(NeoTheme.inkMuted)
 
-                    ForEach(item.warnings, id: \.self) { w in
+                    ForEach(shownWarnings, id: \.self) { w in
                         HStack(spacing: 5) {
                             NeoIcon(glyph: .warning, size: 11, color: NeoTheme.amber)
                             Text(L10n.core(w, lang: language))
@@ -192,14 +204,15 @@ private struct FindingNeoRow: View {
                     Text(ByteFormat.string(item.estimatedBytes, approximate: item.isApproximateSize))
                         .font(NeoTheme.heading(14).monospacedDigit())
                         .foregroundStyle(NeoTheme.ink)
-                    Text(item.isBlockedBySafety ? t("Защищено", "Protected") : L10n.actionName(item.action, lang: language))
+                    // A protected item already has its tag next to the name.
+                    Text(item.isBlockedBySafety ? "" : L10n.actionName(item.action, lang: language))
                         .font(NeoTheme.micro(10))
                         .foregroundStyle(NeoTheme.inkMuted)
                         .multilineTextAlignment(.trailing)
                     HStack(spacing: 6) {
                         InsightButton(language: language, action: onExplain)
                         NeoButton(title: "", icon: .eyeSlash, variant: .secondary, compact: true, action: onIgnore)
-                            .help(t("Добавить в список исключений", "Add to Ignore List"))
+                            .help(t("Больше не показывать", "Do not show again"))
                         NeoButton(title: "", icon: .folder, variant: .secondary, compact: true) {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
                         }
@@ -230,19 +243,19 @@ struct GrayZoneView: View {
         VStack(spacing: 0) {
             NeoPageHeader(
                 glyph: .folderQuestion,
-                title: t("Серая зона", "Gray Zone"),
+                title: t("Нераспознанные папки", "Unrecognized Folders"),
                 subtitle: t(
-                    "Нераспознанные папки ≥ 50 МБ. AI-вердикты ограничены Группой B и никогда не отмечаются автоматически.",
-                    "Unclassified folders ≥ 50 MB. AI verdicts are capped at Group B and never auto-selected."
+                    "Папки от 50 МБ, назначение которых CliCla не знает. ИИ может подсказать, но решаете вы.",
+                    "Folders over 50 MB that CliCla does not know. AI can give a hint, but you decide."
                 ),
                 metric: nodes.isEmpty ? nil : "\(nodes.count) · \(ByteFormat.string(totalBytes))",
                 accent: NeoTheme.cobalt
             ) {
-                NeoButton(title: t("Данные для ИИ", "Data for AI"), icon: .eye, variant: .secondary, compact: true) {
+                NeoButton(title: t("Что увидит ИИ", "What AI sees"), icon: .eye, variant: .secondary, compact: true) {
                     vm.showPayloadInspector = true
                 }
                 NeoButton(
-                    title: vm.isAnalyzingAI ? t("Анализ...", "Analyzing...") : t("AI-триаж", "AI triage"),
+                    title: vm.isAnalyzingAI ? t("Анализ...", "Analyzing...") : t("Анализ ИИ", "AI analysis"),
                     icon: .chip,
                     variant: .primary,
                     compact: true,
@@ -256,8 +269,8 @@ struct GrayZoneView: View {
                 HStack(spacing: 10) {
                     NeoIcon(glyph: .warning, size: 14, color: NeoTheme.amber)
                     Text(t(
-                        "AI-триаж выключен. Включите его в Настройках (BYOK или локальный Ollama/LM Studio).",
-                        "AI triage is disabled. Enable it in Settings (BYOK or local Ollama/LM Studio)."
+                        "Анализ ИИ выключен. Включите его в настройках: нужен свой ключ или модель на этом Mac.",
+                        "AI analysis is off. Turn it on in Settings with your own key or a model on this Mac."
                     ))
                     .font(NeoTheme.body(11.5, weight: .regular))
                     .foregroundStyle(NeoTheme.ink)
@@ -298,7 +311,7 @@ struct GrayZoneView: View {
                                                 .font(NeoTheme.micro(11))
                                                 .foregroundStyle(NeoTheme.inkMuted)
                                         } else if !submitted.contains(node.path) {
-                                            Text(t("Вне пакета AI", "Outside AI batch")).font(NeoTheme.micro(11))
+                                            Text(t("Не отправляется в ИИ", "Not sent to AI")).font(NeoTheme.micro(11))
                                         }
                                     }
                                     Spacer()
@@ -320,10 +333,10 @@ struct GrayZoneView: View {
                 let audited = vm.report != nil && !vm.cacheReport
                 NeoEmptyState(
                     glyph: .folderQuestion,
-                    title: audited ? t("Серая зона пуста", "Gray Zone Is Empty") : t("Серая зона не проверена", "Gray Zone Not Checked"),
+                    title: audited ? t("Всё распознано", "Everything Is Recognized") : t("Сначала проверьте диск", "Scan Your Disk First"),
                     description: audited ? t("Нераспознанных папок не найдено.", "No unclassified folders were found.") : t(
-                        "Запустите аудит диска, чтобы увидеть нераспознанные крупные папки.",
-                        "Run a disk audit to list unclassified large folders."
+                        "Запустите проверку диска, чтобы увидеть нераспознанные крупные папки.",
+                        "Run a disk scan to list unclassified large folders."
                     ),
                     actionTitle: audited ? nil : t("Сканировать диск", "Scan disk"),
                     actionDisabled: vm.isScanning || vm.isCleaning,

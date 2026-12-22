@@ -60,10 +60,10 @@ struct FileInsightView: View {
         case "archive": t("Архив. В нём могут оставаться файлы, которых нет в распакованной папке.", "Archive. The extracted folder may be incomplete.")
         case "installer", "diskImage": t("Установщик или образ диска. Образ также может содержать личные данные.", "Installer or disk image. Images can also store personal files.")
         case "backup": t("Резервная копия. Сначала убедитесь, что есть другая рабочая копия.", "Backup. Verify another working copy first.")
-        case "database": t("База данных приложения. Удаление может повредить его состояние.", "Application database. Removing it can corrupt app state.")
-        case "cache": t("Возможный кэш. Перед очисткой нужно подтвердить, что приложение восстановит данные.", "Possible cache. Verify that the app can rebuild it.")
+        case "database": t("База данных программы. Удаление может повредить его состояние.", "Application database. Removing it can corrupt app state.")
+        case "cache": t("Возможный кэш. Перед очисткой нужно подтвердить, что программа восстановит данные.", "Possible cache. Verify that the app can rebuild it.")
         case "logs": t("Журналы событий. Они помогают разобраться в сбоях.", "Logs. They help diagnose failures.")
-        case "configuration": t("Настройки приложения. Их удаление может сбросить параметры.", "Configuration. Removal may reset preferences.")
+        case "configuration": t("Настройки программы. Их удаление может сбросить параметры.", "Configuration. Removal may reset preferences.")
         case "vmOrModel": t("Виртуальный диск или модель. Может содержать рабочую среду.", "Virtual disk or model. May contain a working environment.")
         case "executable": t("Программа или библиотека. От неё могут зависеть другие программы.", "Program or library. Other apps may depend on it.")
         case "document": t("Документ. Проверьте содержимое и наличие другой копии.", "Document. Check its contents and any other copies.")
@@ -80,7 +80,7 @@ struct FileInsightView: View {
                 return t("Сохранить. Защита CliCla блокирует очистку.", "Keep. CliCla blocks cleanup.")
             }
             if item.risk == .safe && item.source == .deterministicRule {
-                return t("Можно рассмотреть очистку через группу A после повторной проверки.", "Consider group A cleanup after rechecking.")
+                return t("Похоже, это можно удалить через раздел «Безопасно» после новой проверки.", "This can probably be removed from the Safe section after a new scan.")
             }
             return t("Проверить вручную. Не удаляйте без подтверждения назначения.", "Review manually. Confirm the purpose before removing.")
         }

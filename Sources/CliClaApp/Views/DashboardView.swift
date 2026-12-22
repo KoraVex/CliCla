@@ -30,18 +30,18 @@ struct DashboardView: View {
                     NeoButton(title: t("Объяснить с ИИ", "Explain with AI"), icon: .spark, disabled: vm.isCleaning) {
                         vm.chooseFileToExplain()
                     }
-                    Text(t("Быстрый режим выбирает группу A. Полный аудит сохраняет ваш выбор правил. Удаление после подтверждения.",
-                           "Quick scan selects group A. Full scan respects your saved selection rules. Removal requires confirmation."))
+                    Text(t("Проверка кэшей занимает секунды и отмечает только безопасное. Ничего не удаляется без вашего подтверждения.",
+                           "The cache scan takes seconds and marks only safe items. Nothing is removed without your confirmation."))
                         .font(NeoTheme.body(13)).fixedSize(horizontal: false, vertical: true)
                 }
                 if let report = vm.report {
                     if !report.fullDiskAccessGranted { fdaWarningBanner }
                     if let count = report.inaccessibleCount, count > 0 {
-                        Text(t("Неполный обход. Ошибок доступа или чтения: \(count)",
-                               "Partial scan. Access or read errors: \(count)"))
+                        Text(t("Часть папок прочитать не удалось: \(count)",
+                               "Some folders could not be read: \(count)"))
                             .foregroundStyle(NeoTheme.crimson)
                         if !vm.scanDiagnostics.isEmpty {
-                            DisclosureGroup(t("Диагностика на этом Mac · до 50 примеров", "Local diagnostics · up to 50 samples")) {
+                            DisclosureGroup(t("Показать примеры (до 50)", "Show examples (up to 50)")) {
                                 Text(vm.scanDiagnostics.joined(separator: "\n")).font(NeoTheme.micro(11))
                                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -53,8 +53,8 @@ struct DashboardView: View {
                         riskTile(.personal, .personal, NeoTheme.lilac)
                     }
                     if !vm.cacheReport && FileManager.default.fileExists(atPath: DiskScanner.deviceFS) {
-                        Text(t("Данные подключённых устройств (DeviceFS) исключены из объёма этого Mac.",
-                               "Connected device storage (DeviceFS) is excluded from this Mac’s totals."))
+                        Text(t("Файлы подключённых iPhone и iPad не учитываются.",
+                               "Files on connected iPhones and iPads are not counted."))
                             .font(NeoTheme.body(12)).foregroundStyle(NeoTheme.inkMuted)
                     }
                     if !report.grayZoneNodes.isEmpty { grayZonePanel(report) }
@@ -63,7 +63,7 @@ struct DashboardView: View {
                     HStack(spacing: 16) {
                         tile(.largeFiles, NeoTheme.mint, t("Найти самые тяжёлые файлы", "Find what takes up space"))
                         tile(.duplicates, NeoTheme.lilac, t("Сравнить точные копии", "Compare identical copies"))
-                        tile(.uninstaller, NeoTheme.peach, t("Удалить приложение и его данные", "Remove an app and its data"))
+                        tile(.uninstaller, NeoTheme.peach, t("Удалить программу и её данные", "Remove an app and its data"))
                     }
                 }
                 utilities
@@ -76,8 +76,8 @@ struct DashboardView: View {
         .task {
             capacity = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey])
         }
-        .neoConfirm(t("Проредить локальные снимки?", "Thin local snapshots?"), isPresented: $confirmThinning,
-            confirm: t("Проредить", "Thin snapshots"), glyph: .ledger, language: vm.language,
+        .neoConfirm(t("Удалить часть локальных снимков?", "Remove some local snapshots?"), isPresented: $confirmThinning,
+            confirm: t("Удалить старые снимки", "Remove old snapshots"), glyph: .ledger, language: vm.language,
             message: t("macOS удалит часть локальных точек восстановления Time Machine. Внешние копии сохранятся.",
                        "macOS will remove local Time Machine restore points. External backups will be kept.")) {
             Task { await vm.thinTimeMachineSnapshots() }
@@ -87,7 +87,7 @@ struct DashboardView: View {
     private var scanPanel: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(vm.report == nil ? t("АУДИТ ДИСКА", "DISK AUDIT") : vm.cacheReport ? t("КЭШИ · A + B", "CACHES · A + B") : t("ОБЪЁМ ОБЪЕКТОВ · A + B", "ITEM SIZE · A + B"))
+                Text(vm.report == nil ? t("ПРОВЕРКА ДИСКА", "DISK SCAN") : vm.cacheReport ? t("КЭШИ, КОТОРЫЕ МОЖНО УДАЛИТЬ", "CACHES YOU CAN REMOVE") : t("МОЖНО ОСВОБОДИТЬ", "YOU CAN FREE UP"))
                     .font(NeoTheme.micro(12)).tracking(1.2)
                 Text(vm.isScanning ? t("Идёт проверка", "Scanning…") :
                         vm.report == nil ? t("Что на диске?", "What's on disk?") :
@@ -108,7 +108,7 @@ struct DashboardView: View {
                             Task { await vm.runScan() }
                         }
                         if vm.liveSafeReclaimableBytes > 0 {
-                            NeoButton(title: t("Очистить A", "Clean A"),
+                            NeoButton(title: t("Очистить безопасное", "Clean safe items"),
                                         icon: .shieldCheck, variant: .safe, disabled: vm.isCleaning) {
                                 vm.triggerQuickSafeClean()
                             }
@@ -154,7 +154,7 @@ struct DashboardView: View {
             }.font(NeoTheme.body())
             if let metrics = vm.report?.metrics {
                 HStack {
-                    Text(t("Очищаемое macOS", "Purgeable by macOS"))
+                    Text(t("macOS освободит сама", "Freed by macOS if needed"))
                     Spacer()
                     Text(ByteFormat.string(metrics.purgeableBytes))
                 }.font(NeoTheme.body())
@@ -190,15 +190,15 @@ struct DashboardView: View {
     private var utilities: some View {
         HStack(spacing: 12) {
             if !vm.cacheReport, let metrics = vm.report?.metrics {
-                Label("Time Machine · \(metrics.localSnapshots.count)", systemImage: "clock.arrow.circlepath")
+                Label(t("Локальные снимки Time Machine: \(metrics.localSnapshots.count)", "Local Time Machine snapshots: \(metrics.localSnapshots.count)"), systemImage: "clock.arrow.circlepath")
                 if !metrics.localSnapshots.isEmpty {
-                    NeoButton(title: t("Проредить", "Thin snapshots"),
+                    NeoButton(title: t("Удалить старые снимки", "Remove old snapshots"),
                                 compact: true, disabled: vm.isCleaning || vm.isScanning) {
                         confirmThinning = true
                     }
                 }
             } else {
-                Label(t("Локальная проверка без отправки данных в AI", "Local scan without sending data to AI"), systemImage: "lock.shield")
+                Label(t("Проверка идёт на вашем Mac, данные никуда не отправляются", "The scan runs on your Mac. Nothing is sent anywhere"), systemImage: "lock.shield")
             }
             Spacer()
             NeoButton(title: t("Корзина", "Trash") + " · " + (vm.trashSizeBytes == 0 ? t("0 Б", "0 B") : ByteFormat.string(vm.trashSizeBytes)),
@@ -240,20 +240,20 @@ struct DashboardView: View {
                 NeoIcon(glyph: .folderQuestion, size: 20, color: NeoTheme.cobalt)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t(
-                        "Серая зона · \(ByteFormat.string(report.grayZoneNodes.reduce(0) { $0 + $1.allocatedBytes }))",
-                        "Gray zone · \(ByteFormat.string(report.grayZoneNodes.reduce(0) { $0 + $1.allocatedBytes }))"
+                        "Не удалось определить · \(ByteFormat.string(report.grayZoneNodes.reduce(0) { $0 + $1.allocatedBytes }))",
+                        "Could not identify · \(ByteFormat.string(report.grayZoneNodes.reduce(0) { $0 + $1.allocatedBytes }))"
                     ))
                     .font(NeoTheme.heading(12.5))
                     .foregroundStyle(NeoTheme.ink)
                     Text(t(
-                        "Посмотрите, что уйдёт в ИИ, или запустите разбор.",
-                        "See exactly what AI would receive, or run the optional triage."
+                        "Откройте список и решите сами или попросите ИИ подсказать.",
+                        "Open the list and decide yourself, or ask AI for a hint."
                     ))
                     .font(NeoTheme.body(11.5, weight: .regular))
                     .foregroundStyle(NeoTheme.inkMuted)
                 }
                 Spacer()
-                NeoButton(title: t("Данные для ИИ", "Data for AI"), icon: .eye, variant: .secondary, compact: true) {
+                NeoButton(title: t("Что увидит ИИ", "What AI sees"), icon: .eye, variant: .secondary, compact: true) {
                     vm.showPayloadInspector = true
                 }
                 NeoButton(title: t("Открыть", "Open"), variant: .primary, compact: true) {
@@ -283,7 +283,7 @@ struct DashboardView: View {
                                 Text(L10n.core(r.message, lang: vm.language))
                                     .font(NeoTheme.body(12))
                                     .foregroundStyle(NeoTheme.ink)
-                                if let delta = r.observedDelta {
+                                if let delta = r.observedDelta, delta.magnitude >= 1_000_000 {
                                     Text(t("Изменение свободного места ", "Free space change ") + ByteFormat.delta(delta))
                                         .font(NeoTheme.micro(11))
                                 }

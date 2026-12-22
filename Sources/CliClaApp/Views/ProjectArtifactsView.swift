@@ -36,10 +36,10 @@ struct ProjectArtifactsView: View {
         VStack(spacing: 0) {
             NeoPageHeader(
                 glyph: .hammer,
-                title: t("Сборки проектов", "Project Builds"),
+                title: t("Файлы проектов", "Project Files"),
                 subtitle: t(
-                    "Находит node_modules, target, .venv, .build, Pods, .next и .turbo. Глубина 12, от 20 МиБ.",
-                    "Finds node_modules, target, .venv, .build, Pods, .next, and .turbo. Depth 12, ≥ 20 MiB."
+                    "Папки, которые программы разработки создают заново: node_modules, .build, .venv и другие. Исходный код не затрагивается.",
+                    "Folders that developer tools can recreate: node_modules, .build, .venv and others. Your source code is not touched."
                 ),
                 metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes))",
                 accent: NeoTheme.cobalt
@@ -57,46 +57,27 @@ struct ProjectArtifactsView: View {
 
             VStack(spacing: 10) {
                 HStack(spacing: 12) {
-                    NeoSearchField(text: $searchText, placeholder: t("Проект, путь или стек...", "Project, path, or stack..."))
+                    NeoSearchField(text: $searchText, placeholder: t("Поиск по проекту или пути...", "Search project or path..."))
                         .frame(maxWidth: 280)
 
-                    NeoSelect(label: t("Неактивен", "Inactive"), options: [
+                    NeoSelect(label: t("Не менялся", "Unchanged for"), options: [
                         (0, t("Любой срок", "Any age")), (14, t("≥ 14 дн.", "≥ 14d")),
                         (30, t("≥ 30 дн.", "≥ 30d")), (90, t("≥ 90 дн.", "≥ 90d"))
                     ], selection: $minInactiveDays)
 
                     HStack(spacing: 7) {
-                        NeoToggle(label: t("Скрыть активные", "Hide active"), isOn: $hideActiveProjects, onColor: NeoTheme.cobalt, offColor: NeoTheme.slate)
-                        Text(t("Скрыть активные", "Hide active"))
+                        NeoToggle(label: t("Скрыть используемые", "Hide in use"), isOn: $hideActiveProjects, onColor: NeoTheme.cobalt, offColor: NeoTheme.slate)
+                        Text(t("Скрыть используемые", "Hide in use"))
                             .font(NeoTheme.label(11))
                             .foregroundStyle(NeoTheme.ink)
                     }
 
                     Spacer()
-                }
 
-                if !selectedIDs.isEmpty {
-                    let selectedRecords = items.filter { !$0.isProtected && selectedIDs.contains($0.id) }
-                    let selBytes = selectedRecords.reduce(Int64(0)) { $0 + $1.allocatedBytes }
-                    HStack(spacing: 10) {
-                        NeoTag(
-                            text: t("ВЫБРАНО: \(selectedRecords.count) · \(ByteFormat.string(selBytes))", "SELECTED: \(selectedRecords.count) · \(ByteFormat.string(selBytes))"),
-                            color: NeoTheme.cobalt,
-                            inverted: true
-                        )
-                        Spacer()
-                        NeoButton(title: t("Снять выбор", "Clear"), variant: .secondary, compact: true) {
-                            selectedIDs.removeAll()
-                        }
-                        NeoButton(
-                            title: t("В Корзину (\(selectedRecords.count))", "Trash (\(selectedRecords.count))"),
-                            icon: .trash,
-                            variant: .danger,
-                            compact: true,
-                            disabled: vm.isCleaning
-                        ) {
-                            showConfirmBatchTrash = true
-                        }
+                    let selectable = Set(items.filter { !$0.isProtected }.map(\.id))
+                    if !selectable.isEmpty {
+                        NeoButton(title: t("Выбрать все", "Select all"), icon: .check, compact: true,
+                                  disabled: vm.isCleaning || selectable.isSubset(of: selectedIDs)) { selectedIDs = selectable }
                     }
                 }
             }
@@ -115,7 +96,7 @@ struct ProjectArtifactsView: View {
             } else if items.isEmpty {
                 NeoEmptyState(
                     glyph: .hammer,
-                    title: t("Артефактов сборок не найдено", "No Build Artifacts Found"),
+                    title: t("Таких папок не найдено", "No Such Folders Found"),
                     description: t(
                         "Ищет node_modules, target, .venv, .build и Pods без удаления исходного кода.",
                         "Scans for node_modules, target, .venv, .build, and Pods without touching source code."
@@ -141,18 +122,20 @@ struct ProjectArtifactsView: View {
                                                 .foregroundStyle(NeoTheme.ink)
                                             NeoTag(text: rec.ecosystem, color: NeoTheme.cobalt)
                                             if !rec.hasLockfile {
-                                                NeoTag(text: t("НЕТ LOCK-ФАЙЛА", "NO LOCKFILE"), color: NeoTheme.amber)
+                                                NeoTag(text: t("ВЕРСИИ НЕ ЗАФИКСИРОВАНЫ", "VERSIONS NOT PINNED"), color: NeoTheme.amber)
+                                                    .help(t("Нет файла с точными версиями библиотек. После удаления могут установиться более новые.", "There is no file with exact library versions. Newer ones may be installed after removal."))
                                             }
                                             if rec.isActive {
                                                 NeoTag(
-                                                    text: t("АКТИВЕН (\(rec.activeProcesses.prefix(2).joined(separator: ", ")))", "ACTIVE (\(rec.activeProcesses.prefix(2).joined(separator: ", ")))"),
+                                                    text: t("ИСПОЛЬЗУЕТСЯ (\(rec.activeProcesses.prefix(2).joined(separator: ", ")))", "ACTIVE (\(rec.activeProcesses.prefix(2).joined(separator: ", ")))"),
                                                     color: NeoTheme.amber
                                                 )
                                             } else if rec.isProtected {
                                                 NeoTag(text: t("ЗАЩИЩЕНО", "PROTECTED"), color: NeoTheme.amber)
+                                                    .help(t("В проекте есть несохранённые в Git изменения или часть папки не читается. CliCla такое не удаляет.", "The project has changes not saved in Git, or part of the folder cannot be read. CliCla does not remove it."))
                                             } else if rec.inactiveDays >= 30 {
                                                 NeoTag(
-                                                    text: t("ОЦЕНКА ПРОСТОЯ \(rec.inactiveDays) ДН.", "EST. IDLE \(rec.inactiveDays)D"),
+                                                    text: t("НЕ МЕНЯЛСЯ \(rec.inactiveDays) ДН.", "UNCHANGED \(rec.inactiveDays)D"),
                                                     color: NeoTheme.phosphor
                                                 )
                                             }
@@ -189,6 +172,15 @@ struct ProjectArtifactsView: View {
                         }
                     }
                     .padding(18)
+                }
+            }
+            let selected = items.filter { !$0.isProtected && selectedIDs.contains($0.id) }
+            if !selected.isEmpty {
+                NeoActionBar(title: t("Выбрано: \(selected.count)", "Selected: \(selected.count)"),
+                             detail: ByteFormat.string(selected.reduce(Int64(0)) { $0 + $1.allocatedBytes })) {
+                    NeoButton(title: t("Снять выбор", "Clear"), compact: true) { selectedIDs.removeAll() }
+                    NeoButton(title: t("В Корзину", "Move to Trash"), icon: .trash, variant: .danger, compact: true,
+                              disabled: vm.isCleaning) { showConfirmBatchTrash = true }
                 }
             }
         }

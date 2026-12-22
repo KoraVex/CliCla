@@ -20,7 +20,7 @@ struct LeftoverReviewView: View {
             Text(t("Кэши, журналы и HTTP-хранилища. Папка не менялась 30 дней, владелец не найден. Файлы внутри могли измениться. Проверьте владельца в Finder перед любыми действиями.", "Caches, logs and HTTP storage. No known owner and no directory changes for 30 days. Contents may have changed. Verify ownership in Finder."))
                 .foregroundStyle(NeoTheme.inkMuted)
             if loading {
-                NeoLoading(title: t("Проверяю приложения и пакеты…", "Checking apps and packages…"))
+                NeoLoading(title: t("Проверяю программы и пакеты…", "Checking apps and packages…"))
             } else if let results {
                 Text(t("Идентификаторы", "Identifiers") + " · \(results.count) · " + ByteFormat.string(results.reduce(0) { $0 + $1.bytes }))
                 if results.isEmpty { Text(t("Подходящие папки не найдены.", "No matching folders found.")) }

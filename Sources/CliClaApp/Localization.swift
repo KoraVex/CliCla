@@ -31,9 +31,9 @@ public enum L10n {
 
     public static func riskTitle(_ risk: RiskLevel, lang: AppLanguage) -> String {
         switch risk {
-        case .safe: return t("Группа A — Безопасно", "Group A — Safe", lang: lang)
-        case .review: return t("Группа B — Проверить", "Group B — Review", lang: lang)
-        case .personal: return t("Группа C — Личное / Код", "Group C — Personal / Code", lang: lang)
+        case .safe: return t("Безопасно удалить", "Safe to Remove", lang: lang)
+        case .review: return t("Проверьте перед удалением", "Review Before Removing", lang: lang)
+        case .personal: return t("Личное и проекты", "Personal & Projects", lang: lang)
         }
     }
 
@@ -49,19 +49,19 @@ public enum L10n {
     public static func sectionTitle(_ section: AppSection, lang: AppLanguage) -> String {
         switch section {
         case .overview: return t("Обзор", "Overview", lang: lang)
-        case .safe: return t("Группа A · Безопасно", "Group A · Safe", lang: lang)
-        case .review: return t("Группа B · Проверить", "Group B · Review", lang: lang)
-        case .personal: return t("Группа C · Личное", "Group C · Personal", lang: lang)
-        case .grayZone: return t("Серая зона", "Gray Zone", lang: lang)
-        case .spaceLens: return t("Карта папок", "Space Lens", lang: lang)
+        case .safe: return t("Безопасно", "Safe", lang: lang)
+        case .review: return t("На проверку", "Review", lang: lang)
+        case .personal: return t("Личное", "Personal", lang: lang)
+        case .grayZone: return t("Не распознано", "Unrecognized", lang: lang)
+        case .spaceLens: return t("Карта папок", "Folder Map", lang: lang)
         case .largeFiles: return t("Крупные файлы", "Large Files", lang: lang)
         case .duplicates: return t("Дубликаты", "Duplicates", lang: lang)
-        case .projectArtifacts: return t("Сборки", "Builds", lang: lang)
-        case .aiModels: return t("AI-модели", "AI Models", lang: lang)
-        case .vmImages: return t("Образы ВМ", "VM Images", lang: lang)
-        case .uninstaller: return t("Деинсталлятор", "Uninstaller", lang: lang)
-        case .launchAgents: return t("Автозагрузка", "Launch Agents", lang: lang)
-        case .monitor: return t("Монитор роста", "Growth Monitor", lang: lang)
+        case .projectArtifacts: return t("Файлы проектов", "Project Files", lang: lang)
+        case .aiModels: return t("ИИ-модели", "AI Models", lang: lang)
+        case .vmImages: return t("Виртуальные машины", "Virtual Machines", lang: lang)
+        case .uninstaller: return t("Удаление программ", "Uninstaller", lang: lang)
+        case .launchAgents: return t("Автозагрузка", "Startup Items", lang: lang)
+        case .monitor: return t("Контроль места", "Space Monitor", lang: lang)
         case .auditLog: return t("Журнал", "Audit Log", lang: lang)
         case .settings: return t("Настройки", "Settings", lang: lang)
         }
@@ -70,7 +70,7 @@ public enum L10n {
     public static func artifactKind(_ kind: String, lang: AppLanguage) -> String {
         guard lang == .ru else { return kind }
         switch kind {
-        case "Application Support": return "Данные приложения"
+        case "Application Support": return "Данные программы"
         case "Caches": return "Кэш"
         case "Preferences": return "Настройки"
         case "Containers": return "Контейнер"
@@ -89,7 +89,7 @@ public enum L10n {
         case .moveToTrash:
             return t("В Корзину", "Move to Trash", lang: lang)
         case .directUnlink:
-            return t("Удалить напрямую", "Delete Directly", lang: lang)
+            return t("Удалить навсегда", "Delete Permanently", lang: lang)
         case .nativeCommand(_, _, let display):
             return t("Команда: \(display)", "Command: \(display)", lang: lang)
         case .launchdBootoutAndTrash(let label, _):

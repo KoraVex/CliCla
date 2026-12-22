@@ -170,7 +170,7 @@ public struct SafetyGuard: Sendable {
             var details: [String] = []
             if f.context.isGitDirty { details.append("незакоммиченные изменения") }
             if f.context.hasUnpushedCommits { details.append("неотправленные коммиты") }
-            f.warnings.append("Git-репозиторий содержит \(details.joined(separator: " и ")) — переведено в Группу C.")
+            f.warnings.append("Git-репозиторий содержит \(details.joined(separator: " и ")) — удаление закрыто.")
         }
 
         // 4. Open file descriptors -> downgrade Risk A to Risk B and warn user

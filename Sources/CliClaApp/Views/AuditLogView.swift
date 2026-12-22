@@ -14,8 +14,8 @@ struct AuditLogView: View {
                 glyph: .ledger,
                 title: t("Журнал операций", "Audit Log"),
                 subtitle: t(
-                    "Полная история Dry-Run проверок и реальных операций очистки.",
-                    "Complete history of Dry-Run checks and real cleanup operations."
+                    "Всё, что CliCla удаляла или проверяла в пробном режиме.",
+                    "Everything CliCla has removed or checked in a test run."
                 ),
                 metric: vm.auditHistory.isEmpty ? nil : "\(vm.auditHistory.count)",
                 accent: NeoTheme.cobalt
@@ -26,8 +26,8 @@ struct AuditLogView: View {
                     glyph: .ledger,
                     title: t("Журнал пуст", "Audit Log Is Empty"),
                     description: t(
-                        "После первого Dry-Run или очистки здесь появятся все выполненные действия.",
-                        "All Dry-Run and cleanup operations will appear here after your first run."
+                        "Здесь появятся все действия после первой очистки.",
+                        "All actions will appear here after the first cleanup."
                     )
                 )
             } else {
@@ -46,7 +46,7 @@ struct AuditLogView: View {
                                     VStack(alignment: .leading, spacing: 3) {
                                         HStack(spacing: 6) {
                                             NeoTag(
-                                                text: entry.dryRun ? t("ТЕСТ", "DRY-RUN") : t("ОЧИСТКА", "CLEAN"),
+                                                text: entry.dryRun ? t("ПРОБНЫЙ", "TEST") : t("ОЧИСТКА", "CLEAN"),
                                                 color: entry.dryRun ? NeoTheme.cobalt : NeoTheme.crimson,
                                                 inverted: !entry.dryRun
                                             )
@@ -58,11 +58,11 @@ struct AuditLogView: View {
                                             .font(NeoTheme.micro(11))
                                             .foregroundStyle(NeoTheme.inkMuted)
                                             .lineLimit(1)
-                                        if let delta = entry.observedDelta {
+                                        if let delta = entry.observedDelta, delta.magnitude >= 1_000_000 {
                                             Text(t("Изменение свободного места ", "Free space change ") + ByteFormat.delta(delta))
                                                 .font(NeoTheme.micro(11))
                                         }
-                                        Text(localized(entry.message))
+                                        Text(entry.dryRun && entry.succeeded ? t("Пробный запуск, файл не тронут.", "Trial run, the file was not touched.") : localized(entry.message))
                                             .font(NeoTheme.body(11.5, weight: .regular))
                                             .foregroundStyle(NeoTheme.inkMuted)
                                     }

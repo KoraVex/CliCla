@@ -25,10 +25,10 @@ struct AIModelsView: View {
         VStack(spacing: 0) {
             NeoPageHeader(
                 glyph: .chip,
-                title: t("Локальные AI-модели", "Local AI Models"),
+                title: t("ИИ-модели на этом Mac", "AI Models on This Mac"),
                 subtitle: t(
-                    "Модели Ollama, LM Studio и HuggingFace поштучно. Ollama удаляется через `ollama rm`.",
-                    "Ollama, LM Studio, and HuggingFace models individually. Ollama uses `ollama rm`."
+                    "Модели, скачанные через Ollama, LM Studio и HuggingFace. Каждую можно удалить отдельно.",
+                    "Models downloaded with Ollama, LM Studio and HuggingFace. Remove them one by one."
                 ),
                 metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes))",
                 accent: NeoTheme.teal
@@ -65,9 +65,9 @@ struct AIModelsView: View {
             } else if items.isEmpty {
                 NeoEmptyState(
                     glyph: .chip,
-                    title: t("Локальных AI-моделей не найдено", "No Local AI Models Found"),
+                    title: t("ИИ-моделей не найдено", "No Local AI Models Found"),
                     description: t(
-                        "Сканируются ~/.ollama/models, ~/.lmstudio/models и ~/.cache/huggingface/hub.",
+                        "Проверены папки ~/.ollama/models, ~/.lmstudio/models и ~/.cache/huggingface/hub.",
                         "Scans ~/.ollama/models, ~/.lmstudio/models, and ~/.cache/huggingface/hub."
                     )
                 )

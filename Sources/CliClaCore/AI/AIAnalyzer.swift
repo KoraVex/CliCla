@@ -19,14 +19,14 @@ public final class AIAnalyzer: Sendable {
 
         public var errorDescription: String? {
             switch self {
-            case .disabledOrMissingKey: return "Включите AI и проверьте API-ключ."
+            case .disabledOrMissingKey: return "Включите ИИ и проверьте API-ключ."
             case .invalidEndpoint: return "Проверьте адрес провайдера. Локальный сервер должен работать на этом Mac."
             case .invalidModel: return "Укажите корректное имя модели."
-            case .invalidResponse: return "Неполный или некорректный ответ AI. Результаты не применены."
+            case .invalidResponse: return "Неполный или некорректный ответ ИИ. Результаты не применены."
             case .http(401), .http(403): return "Провайдер отклонил API-ключ или доступ к модели."
             case .http(404): return "Проверьте модель и адрес API."
             case .http(429): return "Достигнут лимит запросов или оплаты. Повторите позже."
-            case .http(let code): return "Ошибка провайдера AI (HTTP \(code))."
+            case .http(let code): return "Ошибка сервиса ИИ (HTTP \(code))."
             }
         }
     }
@@ -132,7 +132,7 @@ public final class AIAnalyzer: Sendable {
                     consequence: veto ? "Возможна потеря уникальных файлов. Удаление заблокировано." : verdict.consequence,
                     action: .moveToTrash,
                     context: ctx,
-                    warnings: keep ? ["Сохранить. Очистка заблокирована."] : ["AI-оценка: проверьте перед удалением (автовыбор отключён)."],
+                    warnings: keep ? ["Сохранить. Очистка заблокирована."] : ["Это подсказка ИИ. Проверьте сами перед удалением."],
                     isSelected: false, isBlockedBySafety: keep
                 ).matchingSnapshot(node.scannedIdentity)
             )

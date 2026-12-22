@@ -13,7 +13,7 @@ struct MonitorView: View {
         VStack(spacing: 0) {
             NeoPageHeader(
                 glyph: .pulse,
-                title: t("Монитор роста", "Growth Monitor"),
+                title: t("Контроль места", "Space Monitor"),
                 subtitle: t(
                     "Отслеживает, какие папки растут, когда на диске становится меньше места.",
                     "See which folders grow when free space drops."
@@ -33,7 +33,7 @@ struct MonitorView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    NeoPanel(title: t("ПАРАМЕТРЫ МОНИТОРИНГА", "MONITORING PARAMETERS"), accent: NeoTheme.cobalt, padding: 14) {
+                    NeoPanel(title: t("НАСТРОЙКИ", "SETTINGS"), accent: NeoTheme.cobalt, padding: 14) {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
                                 Text(t("Следить за диском в фоне", "Background monitoring in Menu Bar"))
@@ -51,7 +51,7 @@ struct MonitorView: View {
                             )
 
                             NeoStepper(
-                                title: t("Сравнить папки, если свободное место сократилось на \(vm.monitorSettings.dropThresholdMB) МБ", "Drop threshold for diff scan: \(vm.monitorSettings.dropThresholdMB) MB"),
+                                title: t("Сравнить папки, если свободное место сократилось на \(ByteFormat.string(Int64(vm.monitorSettings.dropThresholdMB) * 1_000_000))", "Compare folders when free space drops by \(ByteFormat.string(Int64(vm.monitorSettings.dropThresholdMB) * 1_000_000))"),
                                 value: $vm.monitorSettings.dropThresholdMB, range: 250...10000, step: 250
                             )
 
@@ -63,15 +63,15 @@ struct MonitorView: View {
                     }
 
                     NeoPanel(
-                        title: t("РАСТУЩИЕ ПАПКИ // СРАВНЕНИЕ", "GROWING FOLDERS // SQLITE DIFF"),
+                        title: t("ЧТО ВЫРОСЛО", "WHAT GREW"),
                         badge: "\(vm.recentGrowthDeltas.count)",
                         accent: NeoTheme.amber,
                         padding: 12
                     ) {
                         if vm.recentGrowthDeltas.isEmpty {
                             Text(t(
-                                "Значимого роста папок (≥ 10 МБ) с прошлого сканирования не зафиксировано.",
-                                "No significant folder growth (≥ 10 MB) detected since the last scan."
+                                "С прошлой проверки ни одна папка заметно не выросла.",
+                                "No folder has grown noticeably since the last check."
                             ))
                             .font(NeoTheme.body(12, weight: .regular))
                             .foregroundStyle(NeoTheme.inkMuted)

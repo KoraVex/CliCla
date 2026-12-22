@@ -50,7 +50,7 @@ struct UpdateSheetView: View {
                         }
                     }
 
-                    NeoPanel(title: t("ЛОКАЛЬНЫЙ РЕПОЗИТОРИЙ // UPDATE.SH", "LOCAL REPOSITORY // UPDATE.SH"), accent: NeoTheme.cobalt, padding: 12) {
+                    NeoPanel(title: t("ИЗ ПАПКИ С ИСХОДНЫМ КОДОМ", "FROM THE SOURCE FOLDER"), accent: NeoTheme.cobalt, padding: 12) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 8) {
                                 TextField(t("Путь к папке репозитория CliCla", "Path to local CliCla repository"), text: $vm.sourceRepoPath)
@@ -124,7 +124,7 @@ struct UpdateSheetView: View {
                         }
                     }
 
-                    NeoPanel(title: t("РЕЛИЗЫ GITHUB // SHA-256 + ED25519", "GITHUB RELEASES // SHA-256 + ED25519"), padding: 12) {
+                    NeoPanel(title: t("ГОТОВЫЕ ВЕРСИИ С GITHUB", "RELEASES FROM GITHUB"), padding: 12) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 8) {
                                 TextField("owner/repo", text: $vm.githubRepoSlug)

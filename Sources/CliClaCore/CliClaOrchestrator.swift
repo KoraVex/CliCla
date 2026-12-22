@@ -143,7 +143,7 @@ public final class CliClaOrchestrator: Sendable {
 
         // Optional AI classification on gray zone
         if let aiConfig, aiConfig.isEnabled, !grayNodes.isEmpty {
-            onProgress?("Анализирую «серую зону» через AI (после PII-санитизации)...")
+            onProgress?("ИИ анализирует нераспознанные папки...")
             let payload = sanitizer.buildPayload(nodes: grayNodes, contextsByPath: grayContexts)
             let nodesByPath = Dictionary(uniqueKeysWithValues: grayNodes.map { ($0.path, $0) })
             if let aiFindings = try? await aiAnalyzer.classify(

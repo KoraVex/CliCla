@@ -11,10 +11,10 @@ public enum AIProviderKind: String, Codable, Sendable, CaseIterable, Identifiabl
 
     public var displayName: String {
         switch self {
-        case .openAI: return "OpenAI (BYOK)"
-        case .anthropic: return "Anthropic Claude (BYOK)"
-        case .gemini: return "Google Gemini (BYOK)"
-        case .openRouter: return "OpenRouter (BYOK)"
+        case .openAI: return "OpenAI"
+        case .anthropic: return "Anthropic Claude"
+        case .gemini: return "Google Gemini"
+        case .openRouter: return "OpenRouter"
         case .localEndpoint: return "Локальный сервер (Ollama / LM Studio / MLX)"
         }
     }

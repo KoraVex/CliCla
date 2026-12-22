@@ -120,7 +120,7 @@ struct SpaceTiles: View {
                         if let entry = pinned {
                             Text(entry.name)
                             Button(entry.isDirectory ? t("Открыть папку", "Open folder") : t("Объяснить", "Explain")) { open(entry) }
-                            Button(picked.contains(entry.path) ? t("Убрать из сборщика", "Remove from collector") : t("В сборщик", "Add to collector")) { pick(entry) }
+                            Button(picked.contains(entry.path) ? t("Снять выбор", "Deselect") : t("Выбрать", "Select")) { pick(entry) }
                             Button(t("Показать в Finder", "Reveal in Finder")) {
                                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: entry.path)])
                             }
@@ -147,8 +147,8 @@ struct SpaceTiles: View {
                 Spacer(minLength: 10)
                 Text(ByteFormat.string(block.bytes)).font(NeoTheme.heading(13).monospacedDigit())
             } else {
-                Text(t("Нажмите, чтобы войти. ⌥ и нажатие добавляют объект в сборщик. Файлы светлее папок.",
-                       "Click to enter. ⌥-click adds an item to the collector. Files are lighter than folders."))
+                Text(t("Нажмите, чтобы войти. Чтобы выбрать объект, нажмите его с клавишей ⌥. Файлы светлее папок.",
+                       "Click to enter. ⌥-click selects an item. Files are lighter than folders."))
                     .foregroundStyle(NeoTheme.inkMuted)
                 Spacer()
             }

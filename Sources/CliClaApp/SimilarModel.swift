@@ -72,6 +72,7 @@ final class SimilarModel {
 
     /// Bulk selection covers verified copies only. Other shots and text versions hold something unique.
     func selectCopies(_ group: SimilarScan.Group) {
+        guard !group.copies.isEmpty else { return }
         selected.remove(group.items[0].id)
         selected.formUnion(group.copies)
     }

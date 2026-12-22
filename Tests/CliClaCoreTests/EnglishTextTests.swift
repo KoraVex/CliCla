@@ -55,7 +55,7 @@ final class EnglishTextTests: XCTestCase {
         let core = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/CliClaCore")
         // Fragments joined to an application name (covered by the rule tests), a separator, and the inert exported script.
-        let skipped: Set<String> = [" · сеть", " · журналы", " · обновления", " · шейдеры", " · модули Metal",
+        let skipped: Set<String> = [" · сеть", " · журналы", " · обновления", " · кэш графики", " · модули Metal",
                                     "Codex · браузер · ", "Игры", "Медиатека iCloud", " и ",
                                     "# CliCla — только для просмотра. Скрипт ничего не удаляет."]
         let minimum = ["Rules/DefaultRules.swift": 100, "Rules/CacheCatalog.swift": 30, "Rules/MetalShaderCache.swift": 4,

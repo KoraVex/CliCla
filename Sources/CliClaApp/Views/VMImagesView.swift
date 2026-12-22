@@ -27,7 +27,7 @@ struct VMImagesView: View {
                 glyph: .monitor,
                 title: t("Виртуальные машины", "Virtual Machines"),
                 subtitle: t(
-                    "Parallels, UTM, VMware Fusion, VirtualBox, Tart и Docker Desktop. Запущенные VM защищены.",
+                    "Parallels, UTM, VMware Fusion, VirtualBox, Tart и Docker Desktop. Запущенные машины защищены.",
                     "Parallels, UTM, VMware Fusion, VirtualBox, Tart, and Docker Desktop. Running VMs are protected."
                 ),
                 metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes, approximate: true))",
@@ -45,7 +45,7 @@ struct VMImagesView: View {
             }
 
             HStack {
-                NeoSelect(label: t("Гипервизор", "Hypervisor"),
+                NeoSelect(label: t("Программа", "App"),
                           options: [(Optional<VMHypervisor>.none, t("Все", "All"))]
                               + VMHypervisor.allCases.map { (Optional($0), $0.rawValue) },
                           selection: $selectedHypervisor)
@@ -68,7 +68,7 @@ struct VMImagesView: View {
                     glyph: .monitor,
                     title: t("Виртуальных машин не найдено", "No Virtual Machines Found"),
                     description: t(
-                        "Сканируются ~/Parallels, UTM, VMware Fusion, VirtualBox, ~/.tart/vms и Docker.raw.",
+                        "Проверены папки ~/Parallels, UTM, VMware Fusion, VirtualBox, ~/.tart/vms и Docker.raw.",
                         "Scans ~/Parallels, UTM, VMware Fusion, VirtualBox, ~/.tart/vms, and Docker.raw."
                     )
                 )
@@ -131,7 +131,7 @@ struct VMImagesView: View {
                 await vm.scanVMImages()
             }
         }
-        .neoConfirm(t("Перенести образ ВМ в Корзину?", "Move VM image to Trash?"), isPresented: Binding(
+        .neoConfirm(t("Перенести виртуальную машину в Корзину?", "Move VM image to Trash?"), isPresented: Binding(
             get: { vmPendingTrash != nil }, set: { if !$0 { vmPendingTrash = nil } }),
             confirm: t("В Корзину", "Move to Trash") + " (\(ByteFormat.string(vmPendingTrash?.allocatedBytes ?? 0, approximate: true)))",
             language: vm.language,

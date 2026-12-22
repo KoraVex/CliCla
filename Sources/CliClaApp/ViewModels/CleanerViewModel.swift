@@ -265,9 +265,9 @@ public final class CleanerViewModel {
                 if Bundle.main.bundleURL.pathExtension == "app" {
                     do {
                         try AIKeychain.importLegacy(config)
-                        self.aiFeedback = L10n.t("Ключ перенесён в Связку ключей. Проверьте провайдера перед включением AI.", "The key was moved to Keychain. Check the provider before turning on AI.", lang: savedLang)
+                        self.aiFeedback = L10n.t("Ключ перенесён в Связку ключей. Проверьте провайдера перед включением ИИ.", "The key was moved to Keychain. Check the provider before turning on AI.", lang: savedLang)
                     } catch {
-                        self.errorBanner = L10n.t("Старый ключ доступен только в этом сеансе. Сохраните его в настройках AI.", "The old key is available only in this session. Save it in AI settings.", lang: savedLang)
+                        self.errorBanner = L10n.t("Старый ключ доступен только в этом сеансе. Сохраните его в настройках ИИ.", "The old key is available only in this session. Save it in AI settings.", lang: savedLang)
                     }
                 }
             }
@@ -482,7 +482,7 @@ public final class CleanerViewModel {
         isCleaning = true
         guard !app.isRunning, NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleId).isEmpty else {
             isCleaning = false
-            errorBanner = L10n.t("Закройте приложение и повторите поиск.", "Quit the app and scan again.", lang: language)
+            errorBanner = L10n.t("Закройте программу и повторите поиск.", "Quit the app and scan again.", lang: language)
             return
         }
         let uninstallFindings = uninstaller.buildUninstallFindings(for: app, includeAppBundle: true)
@@ -552,11 +552,11 @@ public final class CleanerViewModel {
         lastCleanupResults = []
         let token = ScanCancellationToken()
         activeScanCancellation = token
-        statusMessage = L10n.t("Запускаю аудит...", "Starting disk audit...", lang: language)
+        statusMessage = L10n.t("Начинаю проверку...", "Starting the scan...", lang: language)
 
         let result: ScanReport
         if cachesOnly {
-            statusMessage = L10n.t("Проверяю кэши приложений…", "Checking app caches…", lang: language)
+            statusMessage = L10n.t("Проверяю кэши программ…", "Checking app caches…", lang: language)
             result = await orchestrator.runCacheScan(token: token)
         } else {
             result = await orchestrator.runScan(aiConfig: nil, cancellationToken: token) { [weak self] msg in
@@ -610,7 +610,7 @@ public final class CleanerViewModel {
         defer { isAnalyzingAI = false }
         isAnalyzingAI = true
         errorBanner = nil
-        statusMessage = L10n.t("Анализирую обезличенные данные…", "Analyzing redacted data…", lang: language)
+        statusMessage = L10n.t("ИИ анализирует папки…", "AI is reviewing the folders…", lang: language)
 
         let nodesByPath = Dictionary(uniqueKeysWithValues: report.grayZoneNodes.map { ($0.path, $0) })
         let contexts = report.grayContexts ?? [:]
@@ -622,7 +622,7 @@ public final class CleanerViewModel {
                 config: try AIKeychain.forRequest(config)
             )
             guard config == activeAIConfig, currentPayload == payload else {
-                statusMessage = L10n.t("Настройки или список изменились. Повторите AI-анализ.", "Settings or the list changed. Run AI analysis again.", lang: language)
+                statusMessage = L10n.t("Настройки или список изменились. Повторите анализ ИИ.", "Settings or the list changed. Run AI analysis again.", lang: language)
                 return
             }
             findings.removeAll { $0.source == .aiEstimate }
@@ -635,7 +635,7 @@ public final class CleanerViewModel {
                 if $0.risk != $1.risk { return $0.risk < $1.risk }
                 return $0.estimatedBytes > $1.estimatedBytes
             }
-            statusMessage = L10n.t("ИИ проверил папок: \(fresh.count). Автовыбор отключён.", "AI reviewed \(fresh.count) folders. Auto-selection is off.", lang: language)
+            statusMessage = L10n.t("ИИ проверил папок: \(fresh.count). Отметьте нужные сами.", "AI reviewed \(fresh.count) folders. Pick the ones you want yourself.", lang: language)
         } catch {
             errorBanner = L10n.core(error.localizedDescription, lang: language)
             statusMessage = L10n.t("ИИ недоступен. Результаты локальной проверки сохранены.", "AI unavailable. Local results are unchanged.", lang: language)
@@ -669,6 +669,18 @@ public final class CleanerViewModel {
             if findings[idx].risk == .safe && !findings[idx].isBlockedBySafety {
                 findings[idx].isSelected = true
             }
+        }
+    }
+
+    /// "Select all" for the review list: only what the Trash can give back, and never an AI estimate.
+    func canBulkSelect(_ item: Finding) -> Bool {
+        guard !item.isBlockedBySafety, item.source != .aiEstimate else { return false }
+        return item.risk == .safe || (item.risk == .review && item.action == .moveToTrash)
+    }
+
+    func selectAll(_ ids: Set<String>) {
+        for idx in findings.indices where ids.contains(findings[idx].id) && canBulkSelect(findings[idx]) {
+            findings[idx].isSelected = true
         }
     }
 
@@ -968,7 +980,7 @@ public final class CleanerViewModel {
     }
 
     public func trashDuplicates(_ items: [DuplicateFileItem]) async {
-        guard !extendedDuplicates, !isScanningDuplicates, !items.isEmpty, !isCleaning else { return }
+        guard !isScanningDuplicates, !items.isEmpty, !isCleaning else { return }
         isCleaning = true
         let scanner = duplicatesScanner
         let groups = duplicateGroups
@@ -1137,8 +1149,8 @@ public final class CleanerViewModel {
             NativeNotifier.sendDiskAlert(
                 title: L10n.t("CliCla — Пора проверить диск", "CliCla — Time for a Disk Check", lang: language),
                 body: L10n.t(
-                    "Прошло \(days) дн. с прошлой проверки. Откройте CliCla для безопасной очистки Группы A.",
-                    "It has been \(days) days since your last check. Open CliCla for a safe Group A clean.",
+                    "Прошло \(days) дн. с прошлой проверки. Откройте CliCla и очистите безопасные кэши.",
+                    "It has been \(days) days since your last check. Open CliCla to clear safe caches.",
                     lang: language
                 )
             )

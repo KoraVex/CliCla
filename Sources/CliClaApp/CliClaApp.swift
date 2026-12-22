@@ -47,11 +47,11 @@ struct CliClaMacApp: App {
                 if let report = vm.report {
                     Text("\(L10n.t("Свободно", "Free", lang: vm.language)): \(ByteFormat.string(report.metrics.availableBytes))")
                         .font(.headline.monospacedDigit())
-                    Text("\(L10n.t("К очистке (A)", "Safe to clean (A)", lang: vm.language)): \(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true))")
+                    Text("\(L10n.t("Можно очистить", "Safe to clean (A)", lang: vm.language)): \(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true))")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
-                    Text(L10n.t("CLICLA — аудит диска", "CLICLA — Disk Audit", lang: vm.language))
+                    Text(L10n.t("CLICLA — место на диске", "CLICLA — Disk Space", lang: vm.language))
                         .font(.headline)
                 }
                 Divider()
@@ -61,7 +61,7 @@ struct CliClaMacApp: App {
                 .disabled(vm.isScanning || vm.isCleaning)
                 if vm.report != nil && vm.liveSafeReclaimableBytes > 0 {
                     Button(
-                        L10n.t("Очистить Группу A (\(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true)))", "Clean Group A (\(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true)))", lang: vm.language)
+                        L10n.t("Очистить безопасное (\(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true)))", "Clean Safe Items (\(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true)))", lang: vm.language)
                     ) {
                         NSApplication.shared.activate(ignoringOtherApps: true)
                         openWindow(id: "main")
@@ -271,7 +271,7 @@ struct MainContentView: View {
     private var findingsActionBar: some View {
         HStack(spacing: 12) {
             if vm.selectedFindings.isEmpty {
-                Text(t("Выберите объекты для очистки", "Select items to clean"))
+                Text(emptySelectionHint)
                     .foregroundStyle(NeoTheme.inkMuted)
             } else {
                 Text(t("Выбрано: \(vm.selectedFindings.count)", "Selected: \(vm.selectedFindings.count)"))
@@ -280,7 +280,7 @@ struct MainContentView: View {
             Spacer()
             NeoButton(
                 title: vm.copiedScriptToast ? t("Скопировано", "Copied") :
-                    (vm.selectedFindings.isEmpty ? t("План A · просмотр", "Preview plan A") : t("Копировать план", "Copy plan")),
+                    t("Скопировать список", "Copy list"),
                 icon: vm.copiedScriptToast ? .check : .terminal,
                 compact: true,
                 disabled: vm.selectedFindings.isEmpty && vm.findings(for: .safe).isEmpty
@@ -289,7 +289,8 @@ struct MainContentView: View {
             }
 
             NeoButton(
-                title: "\(t("Очистить", "Clean up")) (\(vm.selectedFindings.count) · \(ByteFormat.string(vm.selectedBytes, approximate: true)))",
+                title: vm.selectedFindings.isEmpty ? t("Очистить", "Clean up") :
+                    "\(t("Очистить", "Clean up")) (\(vm.selectedFindings.count) · \(ByteFormat.string(vm.selectedBytes, approximate: true)))",
                 icon: .trash,
                 variant: .danger,
                 compact: false,
@@ -303,6 +304,14 @@ struct MainContentView: View {
         .background(NeoTheme.surface)
     }
 
+    private var emptySelectionHint: String {
+        switch vm.selectedSection {
+        case .personal: return t("Эти папки защищены, удалить их здесь нельзя", "These folders are protected and cannot be removed here")
+        case .grayZone: return t("Сначала узнайте, что это за папки", "Find out what these folders are first")
+        default: return t("Отметьте то, что хотите очистить", "Tick what you want to clean")
+        }
+    }
+
     private func badgeCount(for section: AppSection) -> Int? {
         switch section {
         case .safe: return vm.findings(for: .safe).count
@@ -311,7 +320,7 @@ struct MainContentView: View {
         case .grayZone: return vm.report?.grayZoneNodes.count
         case .spaceLens: return nil
         case .largeFiles: return vm.largeFiles.isEmpty ? nil : vm.largeFiles.count
-        case .duplicates: return vm.duplicateGroups.isEmpty ? nil : vm.duplicateGroups.count
+        case .duplicates: return vm.duplicateGroups.filter { !$0.extraCopies.isEmpty }.count
         case .projectArtifacts: return vm.projectArtifacts.isEmpty ? nil : vm.projectArtifacts.count
         case .aiModels: return vm.localAIModels.isEmpty ? nil : vm.localAIModels.count
         case .vmImages: return vm.vmImages.isEmpty ? nil : vm.vmImages.count

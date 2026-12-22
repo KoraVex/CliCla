@@ -215,13 +215,13 @@ public final class RulesEngine: Sendable {
             if node.isDirectory && ((unknownOwner && node.allocatedBytes >= 5 * 1024 * 1024)
                 || (sensitive && node.allocatedBytes >= grayZoneThresholdBytes)) {
                 let reason = sensitive
-                    ? "Обнаружены признаки локальных данных, репозитория или неполного обхода."
-                    : "Владелец данных Application Support не установлен. Папка может использоваться локальной службой."
+                    ? "Здесь могут быть ваши данные или проекты, либо часть папки не удалось прочитать."
+                    : "Не удалось определить, какой программе принадлежат эти данные. Возможно, они ещё нужны."
                 findings.append(Finding(
                     path: node.path, displayName: node.name, category: "Защищённые данные",
                     estimatedBytes: node.allocatedBytes, isApproximateSize: node.hasHardlinksDeduplicated,
                     risk: .personal, source: .deterministicRule, explanation: reason,
-                    consequence: "Сохранить. Удаление может привести к потере данных.",
+                    consequence: "При удалении данные могут потеряться, поэтому CliCla их не трогает.",
                     action: .moveToTrash, context: enricher.enrich(node: node, openFiles: openFiles),
                     isBlockedBySafety: true))
                 continue

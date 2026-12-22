@@ -129,7 +129,7 @@ struct CleanupConfirmationSheet: View {
             case .nativeCommand(_, _, let display):
                 Text(verbatim: display).font(NeoTheme.micro(12)).foregroundStyle(NeoTheme.inkMuted)
             case .launchdBootoutAndTrash(let label, _):
-                Text(t("Остановить агент \(label)", "Stop agent \(label)"))
+                Text(t("Отключить автозапуск \(label)", "Turn off startup item \(label)"))
                     .font(NeoTheme.micro(12)).foregroundStyle(NeoTheme.inkMuted)
             default:
                 EmptyView()

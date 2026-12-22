@@ -21,7 +21,7 @@ struct LargeFilesView: View {
         case .video: return t("Видео", "Video")
         case .archive: return t("Архивы", "Archives")
         case .diskImage: return t("Образы", "Disk Images")
-        case .vmOrModel: return t("VM / AI", "VMs / AI")
+        case .vmOrModel: return t("ВМ и ИИ-модели", "VMs and AI models")
         case .document: return t("Документы", "Docs")
         case .audio: return t("Аудио", "Audio")
         case .image: return t("Фото", "Images")
@@ -52,8 +52,8 @@ struct LargeFilesView: View {
                 glyph: .fileHeavy,
                 title: t("Крупные файлы", "Large Files"),
                 subtitle: t(
-                    "Глубина 8, до 300 файлов. Библиотеки Фото/Музыки и приложения пропускаются.",
-                    "Depth 8, up to 300 files. Photos/Music libraries and .app bundles are skipped."
+                    "До 300 самых больших файлов в ваших папках. Медиатеки «Фото» и «Музыка» и программы не показываются.",
+                    "Up to 300 of the largest files in your folders. Photos and Music libraries and apps are not shown."
                 ),
                 metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalFilteredBytes))",
                 accent: NeoTheme.cobalt
@@ -119,30 +119,11 @@ struct LargeFilesView: View {
                               selection: $selectedCategory)
 
                     Spacer()
-                }
 
-                if !selectedIDs.isEmpty {
-                    let selectedRecords = items.filter { selectedIDs.contains($0.id) }
-                    let selBytes = selectedRecords.reduce(Int64(0)) { $0 + $1.allocatedBytes }
-                    HStack(spacing: 10) {
-                        NeoTag(
-                            text: t("ВЫБРАНО: \(selectedRecords.count) · \(ByteFormat.string(selBytes))", "SELECTED: \(selectedRecords.count) · \(ByteFormat.string(selBytes))"),
-                            color: NeoTheme.cobalt,
-                            inverted: true
-                        )
-                        Spacer()
-                        NeoButton(title: t("Снять выбор", "Clear"), variant: .secondary, compact: true) {
-                            selectedIDs.removeAll()
-                        }
-                        NeoButton(
-                            title: t("В Корзину (\(selectedRecords.count))", "Trash (\(selectedRecords.count))"),
-                            icon: .trash,
-                            variant: .danger,
-                            compact: true,
-                            disabled: vm.isCleaning
-                        ) {
-                            showConfirmBatchTrash = true
-                        }
+                    let selectable = Set(items.map(\.id))
+                    if !selectable.isEmpty {
+                        NeoButton(title: t("Выбрать все", "Select all"), icon: .check, compact: true,
+                                  disabled: vm.isCleaning || selectable.isSubset(of: selectedIDs)) { selectedIDs = selectable }
                     }
                 }
             }
@@ -189,7 +170,7 @@ struct LargeFilesView: View {
                                                 NeoTag(text: "iCloud", color: NeoTheme.teal)
                                             }
                                             if rec.ageDays >= 90 {
-                                                NeoTag(text: t("\(rec.ageDays) ДН.", "\(rec.ageDays)D"), color: NeoTheme.amber)
+                                                NeoTag(text: t("НЕ МЕНЯЛСЯ \(rec.ageDays) ДН.", "UNCHANGED \(rec.ageDays)D"), color: NeoTheme.amber)
                                             }
                                         }
                                         Text(rec.path)
@@ -242,6 +223,15 @@ struct LargeFilesView: View {
                         }
                     }
                     .padding(18)
+                }
+            }
+            let selected = items.filter { selectedIDs.contains($0.id) }
+            if !selected.isEmpty {
+                NeoActionBar(title: t("Выбрано: \(selected.count)", "Selected: \(selected.count)"),
+                             detail: ByteFormat.string(selected.reduce(Int64(0)) { $0 + $1.allocatedBytes })) {
+                    NeoButton(title: t("Снять выбор", "Clear"), compact: true) { selectedIDs.removeAll() }
+                    NeoButton(title: t("В Корзину", "Move to Trash"), icon: .trash, variant: .danger, compact: true,
+                              disabled: vm.isCleaning) { showConfirmBatchTrash = true }
                 }
             }
         }

@@ -41,6 +41,20 @@ final class SpecialScannerTests: XCTestCase {
             XCTAssertFalse(scanner.canRemove([file], from: groups))
             XCTAssertEqual(scanner.buildRemovalFinding(for: file).risk, .personal)
         }
+
+        // A second personal copy makes one of them removable. The app file stays locked and is not the retained copy.
+        try bytes.write(to: desktop.appendingPathComponent("file 2"))
+        let wider = scanner.scanExtended(home: root.path)
+        let mixed = try XCTUnwrap(wider.first)
+        XCTAssertEqual(mixed.files.filter(\.isReadOnly).map(\.isServiceCopy), [true])
+        XCTAssertEqual(mixed.files.filter(\.isSuggestedKeep).count, 1)
+        XCTAssertEqual(mixed.extraCopies.count, 1)
+        XCTAssertTrue(scanner.canRemove(mixed.extraCopies, from: wider))
+        let rest = DuplicateGroup(sha256Hex: mixed.sha256Hex, fileSizeBytes: mixed.fileSizeBytes,
+                                  files: mixed.files.filter { !$0.isSuggestedKeep })
+        XCTAssertTrue(rest.extraCopies.isEmpty, "The last personal copy is never offered")
+        XCTAssertFalse(scanner.canRemove(mixed.files.filter { !$0.isReadOnly }, from: wider))
+        XCTAssertFalse(scanner.canRemove(mixed.files.filter(\.isServiceCopy), from: wider))
     }
 
     func testCategories() {

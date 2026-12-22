@@ -21,11 +21,11 @@ enum MetalShaderCache {
                 let name = title(owner)
                 result.append((CleanupRule(
                     id: "metal." + owner + "." + leaf, relativePath: "metal/" + owner + "/" + leaf,
-                    displayName: name + (leaf == "com.apple.metal" ? " · шейдеры" : " · модули Metal"),
+                    displayName: name + (leaf == "com.apple.metal" ? " · кэш графики" : " · модули Metal"),
                     category: "Кэши видеокарты", risk: stale ? .safe : .review,
-                    explanation: "Скомпилированные шейдеры. Сохранения, настройки и файлы программы хранятся отдельно.",
+                    explanation: "Подготовленная графика (шейдеры). Сохранения, настройки и файлы программы хранятся отдельно.",
                     consequence: busy ? "Программа запущена. Закройте её перед очисткой."
-                        : "При следующем запуске шейдеры соберутся заново. Игра может загружаться дольше.",
+                        : "При следующем запуске программа подготовит графику заново. Игра может загружаться дольше.",
                     minBytes: 2 * 1024 * 1024), path))
             }
         }

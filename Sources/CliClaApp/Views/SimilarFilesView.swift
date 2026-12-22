@@ -32,6 +32,12 @@ struct SimilarFilesView: View {
                 if model.running {
                     NeoButton(title: t("Отменить", "Cancel"), icon: .close, compact: true) { model.cancel() }
                 } else {
+                    let copies = Set(model.groups.flatMap(\.copies))
+                    if !copies.isEmpty {
+                        NeoButton(title: t("Выбрать все копии (\(copies.count))", "Select all copies (\(copies.count))"), icon: .check, compact: true,
+                                  disabled: vm.isCleaning || copies.isSubset(of: model.selected)) { model.groups.forEach(model.selectCopies) }
+                            .help(t("Только проверенные копии. Похожие, но разные файлы отмечайте сами.", "Verified copies only. Pick similar but different files yourself."))
+                    }
                     NeoButton(title: t("Выбрать папку", "Choose folder"), icon: .folder, variant: .primary,
                               compact: true, disabled: vm.isCleaning) { choose() }
                 }
