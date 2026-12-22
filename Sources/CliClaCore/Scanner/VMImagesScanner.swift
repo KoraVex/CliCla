@@ -21,6 +21,8 @@ public struct VMImageRecord: Identifiable, Codable, Sendable, Hashable {
     public let activeProcesses: [String]
 
     public var isRunning: Bool { !activeProcesses.isEmpty }
+    /// Docker keeps every container and volume in one file. It is cleaned with Docker's own command.
+    public var isRemovable: Bool { hypervisor != .docker }
 
     public init(
         name: String,
@@ -46,7 +48,8 @@ public final class VMImagesScanner: Sendable {
     public func scan(
         homeDirectory: String = NSHomeDirectory(),
         scanner: DiskScanner = DiskScanner(),
-        openFiles: ContextEnricher.OpenFilesSnapshot? = nil
+        openFiles: ContextEnricher.OpenFilesSnapshot? = nil,
+        token: ScanCancellationToken? = nil
     ) -> [VMImageRecord] {
         let fm = FileManager.default
         var results: [VMImageRecord] = []
@@ -56,7 +59,7 @@ public final class VMImagesScanner: Sendable {
             for entry in entries where !entry.hasPrefix(".") {
                 if let suffix, !entry.lowercased().hasSuffix(suffix) { continue }
                 let full = (dir as NSString).appendingPathComponent(entry)
-                guard let measured = scanner.measurePath(full),
+                guard let measured = scanner.measurePath(full, token: token),
                       measured.allocatedBytes >= 50 * 1024 * 1024 else { continue }
                 let procs = openFiles?.processesUsing(prefix: full) ?? []
                 results.append(
@@ -83,7 +86,7 @@ public final class VMImagesScanner: Sendable {
             "\(homeDirectory)/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.qcow2"
         ]
         for dp in dockerPaths where fm.fileExists(atPath: dp) {
-            if let measured = scanner.measurePath(dp), measured.allocatedBytes >= 50 * 1024 * 1024 {
+            if let measured = scanner.measurePath(dp, token: token), measured.allocatedBytes >= 50 * 1024 * 1024 {
                 let procs = openFiles?.processesUsing(prefix: dp) ?? []
                 results.append(
                     VMImageRecord(
@@ -101,7 +104,7 @@ public final class VMImagesScanner: Sendable {
     }
 
     public func buildRemovalFinding(for vm: VMImageRecord) -> Finding {
-        let warnings = vm.isRunning
+        let warnings = !vm.isRemovable ? ["Внутри все контейнеры и тома Docker. Очистите их командой `docker system prune`."] : vm.isRunning
             ? ["Виртуальная машина сейчас запущена (\(vm.activeProcesses.joined(separator: ", "))) — остановите её перед удалением."]
             : []
         return Finding(
@@ -110,7 +113,7 @@ public final class VMImagesScanner: Sendable {
             category: "Виртуальные машины",
             estimatedBytes: vm.allocatedBytes,
             isApproximateSize: true,
-            risk: .review,
+            risk: vm.isRemovable ? .review : .personal,
             source: .userChoice,
             explanation: "Образ виртуальной машины \(vm.hypervisor.rawValue).",
             consequence: "Образ будет перенесён в Корзину (можно восстановить).",

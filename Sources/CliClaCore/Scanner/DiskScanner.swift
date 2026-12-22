@@ -17,7 +17,7 @@ public final class ScanCancellationToken: @unchecked Sendable {
             failures += 1
             guard samples.count < 50 else { return }
             let short = (path as NSString).abbreviatingWithTildeInPath
-            let reason = code == 0 ? "metadata" : String(cString: strerror(code))
+            let reason = code == 0 ? "metadata" : code == EDEADLK ? "iCloud" : String(cString: strerror(code))
             samples.append("\(operation) · \(reason) [\(code)] · \(short)")
         }
     }

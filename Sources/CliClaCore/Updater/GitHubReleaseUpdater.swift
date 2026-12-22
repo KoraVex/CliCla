@@ -156,6 +156,17 @@ public final class GitHubReleaseUpdater: Sendable {
         return ShellRunner.run(executable: tool, arguments: ["--verify", "--deep", "--strict", "-R=" + String(rule), replacement]).exitCode == 0
     }
 
+    /// The signature covers the ZIP, not the page around it. The version inside must be the promised one and newer,
+    /// otherwise an old signed archive could be offered again under a new name.
+    static func mismatch(app: String, tag: String, installed: String?) -> String? {
+        guard let info = NSDictionary(contentsOfFile: app + "/Contents/Info.plist"),
+              info["CFBundleIdentifier"] as? String == "com.clicla.app",
+              let version = info["CFBundleShortVersionString"] as? String else { return "В архиве другая программа." }
+        guard CliClaVersion.compareSemVer(version, tag) == 0 else { return "Версия в архиве не совпадает с версией релиза." }
+        if let installed, CliClaVersion.compareSemVer(version, installed) <= 0 { return "Установлена такая же или более новая версия." }
+        return nil
+    }
+
     public enum GitHubInstallOutcome: Sendable, Equatable {
         case relaunchScheduled(String)
         case failed(String)
@@ -229,6 +240,11 @@ public final class GitHubReleaseUpdater: Sendable {
                 return .failed("В архиве не найден CliCla.app/Contents/MacOS/CliClaApp.")
             }
 
+            if let problem = Self.mismatch(app: stagedApp.path, tag: release.tagName, installed: CliClaVersion.installedOnDiskVersion()) {
+                try? FileManager.default.removeItem(at: stagingRoot)
+                return .failed(problem)
+            }
+
             guard Self.preservesSigningIdentity(installed: "/Applications/CliCla.app", replacement: stagedApp.path) else {
                 try? FileManager.default.removeItem(at: stagingRoot)
                 return .failed("Подпись релиза отличается от установленной. Для сохранения разрешений обновите CliCla из локального репозитория.")
@@ -259,7 +275,17 @@ public final class GitHubReleaseUpdater: Sendable {
                 if ! kill -0 "$OLD_PID" 2>/dev/null; then break; fi
                 sleep 0.2
             done
-            kill -0 "$OLD_PID" 2>/dev/null && kill -TERM "$OLD_PID" 2>/dev/null && sleep 1 || true
+            if kill -0 "$OLD_PID" 2>/dev/null; then
+                kill -TERM "$OLD_PID" 2>/dev/null || true
+                for _ in $(seq 1 50); do
+                    if ! kill -0 "$OLD_PID" 2>/dev/null; then break; fi
+                    sleep 0.2
+                done
+            fi
+            if kill -0 "$OLD_PID" 2>/dev/null; then
+                echo "CliCla is still running, the update was not installed."
+                exit 1
+            fi
             rm -rf "$NEW_APP" "$BACKUP_APP"
             cp -R "$STAGED_APP" "$NEW_APP"
             [[ -d "$TARGET_APP" ]] && mv "$TARGET_APP" "$BACKUP_APP"

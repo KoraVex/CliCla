@@ -138,7 +138,8 @@ public final class LargeFilesScanner: Sendable {
         roots: [String] = LargeFilesScanner.defaultRoots,
         minBytes: Int64 = 50 * 1024 * 1024,
         maxDepth: Int = 8,
-        maxResults: Int = 300
+        maxResults: Int = 300,
+        token: ScanCancellationToken? = nil
     ) -> [LargeFileRecord] {
         let expandedRoots = roots
             .map { ($0 as NSString).expandingTildeInPath }
@@ -156,7 +157,7 @@ public final class LargeFilesScanner: Sendable {
         let collected = LockedRecords()
 
         DispatchQueue.concurrentPerform(iterations: expandedRoots.count) { idx in
-            let local = scanSingleRoot(expandedRoots[idx], minBytes: minBytes, maxDepth: maxDepth)
+            let local = scanSingleRoot(expandedRoots[idx], minBytes: minBytes, maxDepth: maxDepth, token: token)
             if !local.isEmpty {
                 collected.append(contentsOf: local)
             }
@@ -200,7 +201,7 @@ public final class LargeFilesScanner: Sendable {
         ).matchingSnapshot(record.scannedIdentity)
     }
 
-    private func scanSingleRoot(_ rootPath: String, minBytes: Int64, maxDepth: Int) -> [LargeFileRecord] {
+    private func scanSingleRoot(_ rootPath: String, minBytes: Int64, maxDepth: Int, token: ScanCancellationToken?) -> [LargeFileRecord] {
         var results: [LargeFileRecord] = []
         var stack: [(String, Int)] = [(rootPath, 0)]
 
@@ -219,6 +220,7 @@ public final class LargeFilesScanner: Sendable {
         attrList.fileattr = UInt32(ATTR_FILE_ALLOCSIZE)
 
         while let (currentDir, depth) = stack.popLast() {
+            if token?.isCancelled == true { return [] }
             let fd = open(currentDir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             if fd < 0 { continue }
             defer { close(fd) }

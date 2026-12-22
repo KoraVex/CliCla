@@ -76,7 +76,8 @@ public final class AppUninstaller: Sendable {
     }
 
     public func discoverInstalledApps(
-        appDirectories: [String] = ["/Applications", "\(NSHomeDirectory())/Applications"]
+        appDirectories: [String] = ["/Applications", "\(NSHomeDirectory())/Applications"],
+        token: ScanCancellationToken? = nil
     ) -> [InstalledAppRecord] {
         let fm = FileManager.default
         let openFiles = enricher.snapshotOpenFiles()
@@ -86,6 +87,7 @@ public final class AppUninstaller: Sendable {
         for dir in appDirectories {
             guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { continue }
             for entry in entries where entry.hasSuffix(".app") {
+                if token?.isCancelled == true { return [] }
                 let appPath = (dir as NSString).appendingPathComponent(entry)
                 guard CacheCatalog.isDirectory(appPath) else { continue }
                 let plistPath = (appPath as NSString).appendingPathComponent("Contents/Info.plist")
@@ -97,7 +99,7 @@ public final class AppUninstaller: Sendable {
                 let execName = (plist["CFBundleExecutable"] as? String) ?? displayName
                 let protected = bundleId.isEmpty || bundleId.lowercased().hasPrefix("com.apple.") ||
                     bundleId.lowercased() == "com.clicla.app"
-                let appSize = scanner.measurePath(appPath)?.allocatedBytes ?? 0
+                let appSize = scanner.measurePath(appPath, token: token)?.allocatedBytes ?? 0
                 let related = protected ? [] : findRelatedArtifacts(
                     bundleId: bundleId,
                     appName: displayName,

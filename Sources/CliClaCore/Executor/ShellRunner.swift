@@ -7,7 +7,16 @@ public struct ShellOutput: Sendable {
 }
 
 public enum ShellRunner {
+    /// Without developer tools these are stubs that open an installation window when run.
+    private static let stubs: Set<String> = ["/usr/bin/git", "/usr/bin/xcrun"]
+    private static let hasDeveloperTools = run(executable: "/usr/bin/xcode-select", arguments: ["-p"], timeoutSeconds: 5).exitCode == 0
+
+    public static let timedOut: Int32 = -2
+
     public static func run(executable: String, arguments: [String], timeoutSeconds: TimeInterval = 15) -> ShellOutput {
+        if stubs.contains(executable), !hasDeveloperTools {
+            return ShellOutput(exitCode: -1, stdout: "", stderr: "Developer tools are not installed")
+        }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -31,8 +40,13 @@ public enum ShellRunner {
             Thread.sleep(forTimeInterval: 0.05)
         }
         if process.isRunning {
+            // Return only when the command is really over: the caller reports the outcome and may start the next one.
             process.terminate()
-            return ShellOutput(exitCode: -2, stdout: "", stderr: "Timed out after \(timeoutSeconds)s")
+            let patience = Date().addingTimeInterval(3)
+            while process.isRunning && Date() < patience { Thread.sleep(forTimeInterval: 0.05) }
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            process.waitUntilExit()
+            return ShellOutput(exitCode: timedOut, stdout: "", stderr: "Timed out after \(timeoutSeconds)s")
         }
 
         guard let outData = stdout.finish(), let errData = stderr.finish() else {

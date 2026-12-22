@@ -19,8 +19,10 @@
 ### 2. GitHub Releases (`GitHubReleaseUpdater`)
 - Сравнивает последний релиз строго с **версией на диске** (`/Applications/CliCla.app/Contents/Info.plist`), а не только с версией в памяти запущенного процесса.
 - Если бандл на диске уже новее запущенного процесса, возвращает `.restartRequired` вместо предложения отката.
-- `downloadAndInstall()` скачивает `.zip`-ассет, требует `.zip.sha256`, подпись Ed25519 `.zip.sig` и доверенный ключ, проверяет контрольную сумму и подпись (`CryptoKit`), распаковывает через `ditto -x -k`, атомарно подменяет `/Applications/CliCla.app` и перезапускает через `nohup` (лог `~/Library/Logs/CliCla/github-update-relaunch.log`).
+- `downloadAndInstall()` скачивает `.zip`-ассет, требует `.zip.sha256`, подпись Ed25519 `.zip.sig` и доверенный ключ, проверяет контрольную сумму и подпись (`CryptoKit`), распаковывает через `ditto -x -k`, сверяет `CFBundleIdentifier` и версию внутри архива с тегом и установленной копией, атомарно подменяет `/Applications/CliCla.app` и перезапускает через `nohup` (лог `~/Library/Logs/CliCla/github-update-relaunch.log`).
 - Генерация ключевой пары Ed25519: `./scripts/generate-release-signing-key.sh` (приватный ключ → GitHub Secret `RELEASE_SIGNING_PRIVATE_KEY`, публичный → `GitHubReleaseUpdater.trustedPublicKeysBase64`).
+- Выпуск подписывает `scripts/sign-release.swift`. Без ключа или с ключом, которому приложение не доверяет, публикация останавливается. Тег обязан совпадать с `VERSION`.
+- Если старый процесс не завершился, подмена отменяется.
 
 При отсутствии любого из этих компонентов встроенный обновляльщик останавливается до распаковки. Отдельный скрипт `scripts/install-app.sh` требует SHA-256 и сверяет его с загруженным архивом. Он не проверяет Ed25519.
 

@@ -12,6 +12,10 @@ public struct DuplicateFileItem: Identifiable, Codable, Sendable, Hashable {
     public let isSuggestedKeep: Bool
     public let isServiceCopy: Bool
     public let isReadOnly: Bool
+    /// Space this file gives back. Smaller than its size when APFS shares the blocks with a copy elsewhere.
+    public let diskBytes: Int64
+    /// Files of one group with the same number share all their blocks, so space returns only with the last of them.
+    public let cloneSet: Int?
 
     public init(
         path: String,
@@ -20,7 +24,9 @@ public struct DuplicateFileItem: Identifiable, Codable, Sendable, Hashable {
         lastModified: Date,
         isSuggestedKeep: Bool,
         isServiceCopy: Bool = false,
-        isReadOnly: Bool = false
+        isReadOnly: Bool = false,
+        diskBytes: Int64? = nil,
+        cloneSet: Int? = nil
     ) {
         self.scannedIdentity = FileIdentity(path: path)
         self.path = path
@@ -30,6 +36,8 @@ public struct DuplicateFileItem: Identifiable, Codable, Sendable, Hashable {
         self.isSuggestedKeep = isSuggestedKeep
         self.isServiceCopy = isServiceCopy
         self.isReadOnly = isReadOnly || isServiceCopy
+        self.diskBytes = min(sizeBytes, diskBytes ?? sizeBytes)
+        self.cloneSet = cloneSet
     }
 }
 
@@ -39,9 +47,17 @@ public struct DuplicateGroup: Identifiable, Codable, Sendable, Hashable {
     public let fileSizeBytes: Int64
     public let files: [DuplicateFileItem]
 
-    public var reclaimableBytes: Int64 {
-        guard files.count > 1 else { return 0 }
-        return fileSizeBytes * Int64(files.count - 1)
+    public var reclaimableBytes: Int64 { freedBytes(removing: Set(extraCopies.map(\.path))) }
+
+    /// Space that really returns after these files are gone.
+    public func freedBytes(removing paths: Set<String>) -> Int64 {
+        var counted = Set<Int>()
+        return files.reduce(0) { sum, file in
+            guard paths.contains(file.path) else { return sum }
+            guard let set = file.cloneSet else { return sum + file.diskBytes }
+            guard files.allSatisfy({ $0.cloneSet != set || paths.contains($0.path) }), counted.insert(set).inserted else { return sum }
+            return sum + file.diskBytes
+        }
     }
 
     /// Copies that can go to the Trash while the suggested one stays.
@@ -89,19 +105,20 @@ public final class DuplicatesScanner: Sendable {
         roots: [String] = DuplicatesScanner.defaultRoots,
         minBytes: Int64 = 1024 * 1024, // 1 MB default
         maxDepth: Int = 8,
-        maxGroups: Int = 150
+        maxGroups: Int = 150,
+        token: ScanCancellationToken? = nil
     ) -> [DuplicateGroup] {
-        collect(roots: roots, minBytes: minBytes, maxDepth: maxDepth, maxGroups: maxGroups, extended: false)
+        collect(roots: roots, minBytes: minBytes, maxDepth: maxDepth, maxGroups: maxGroups, extended: false, token: token)
     }
 
     /// Whole home folder. A matching file inside a package cannot safely replace a personal copy,
     /// so only groups with several personal copies can be cleaned.
-    public func scanExtended(home: String = NSHomeDirectory()) -> [DuplicateGroup] {
-        collect(roots: [home], minBytes: 1024 * 1024, maxDepth: .max, maxGroups: .max, extended: true)
+    public func scanExtended(home: String = NSHomeDirectory(), token: ScanCancellationToken? = nil) -> [DuplicateGroup] {
+        collect(roots: [home], minBytes: 1024 * 1024, maxDepth: .max, maxGroups: .max, extended: true, token: token)
     }
 
     private func collect(roots: [String], minBytes: Int64, maxDepth: Int, maxGroups: Int,
-                         extended: Bool) -> [DuplicateGroup] {
+                         extended: Bool, token: ScanCancellationToken?) -> [DuplicateGroup] {
         struct RawEntry: Sendable {
             let path: String
             let name: String
@@ -123,6 +140,7 @@ public final class DuplicatesScanner: Sendable {
             guard lstat(root, &rootStat) == 0, rootStat.st_mode & S_IFMT == S_IFDIR else { continue }
             var stack = [(root, 0, false)]
             while let (dirPath, depth, service) = stack.popLast() {
+                if token?.isCancelled == true { return [] }
                 guard let entries = autoreleasepool(invoking: { try? FileManager.default.contentsOfDirectory(atPath: dirPath) }) else { continue }
                 let repository = entries.contains(".git")
                 for name in entries {
@@ -174,6 +192,7 @@ public final class DuplicatesScanner: Sendable {
             let bucket = candidateBuckets[idx]
             var partialMap: [String: [RawEntry]] = [:]
             for entry in bucket {
+                if token?.isCancelled == true { return }
                 if let pHash = Self.partialSHA256(path: entry.path, fileSize: entry.size) {
                     partialMap[pHash, default: []].append(entry)
                 }
@@ -182,7 +201,7 @@ public final class DuplicatesScanner: Sendable {
             for partialGroup in partialMap.values where partialGroup.count > 1 {
                 var fullMap: [String: [RawEntry]] = [:]
                 for entry in partialGroup {
-                    if let fHash = Self.fullSHA256(path: entry.path, expectedSize: entry.size) {
+                    if let fHash = Self.fullSHA256(path: entry.path, expectedSize: entry.size, token: token) {
                         fullMap[fHash, default: []].append(entry)
                     }
                 }
@@ -196,7 +215,8 @@ public final class DuplicatesScanner: Sendable {
                     // App and repository files are never removed here and never count as the copy that stays.
                     let personal = sorted.filter { !$0.service }
                     let keep = personal.count > 1 ? personal[0].path : nil
-                    let items = sorted.map { e in
+                    let disk = Self.diskUse(sorted.map(\.path))
+                    let items = zip(sorted, disk).map { e, disk in
                         DuplicateFileItem(
                             path: e.path,
                             name: e.name,
@@ -204,7 +224,9 @@ public final class DuplicatesScanner: Sendable {
                             lastModified: e.modDate,
                             isSuggestedKeep: e.path == keep,
                             isServiceCopy: e.service,
-                            isReadOnly: keep == nil
+                            isReadOnly: keep == nil,
+                            diskBytes: disk.bytes,
+                            cloneSet: disk.set
                         )
                     }
                     collected.append(DuplicateGroup(sha256Hex: hashHex, fileSizeBytes: sorted[0].size, files: items))
@@ -212,15 +234,38 @@ public final class DuplicatesScanner: Sendable {
             }
         }
 
+        if token?.isCancelled == true { return [] }
         return Array(collected.items.sorted { $0.reclaimableBytes > $1.reclaimableBytes }.prefix(max(0, maxGroups)))
     }
 
-    public func buildRemovalFinding(for item: DuplicateFileItem) -> Finding {
+    /// Files that occupy the very same blocks get one number.
+    private static func diskUse(_ paths: [String]) -> [(bytes: Int64?, set: Int?)] {
+        let analyzer = APFSExtentAnalyzer()
+        let extents = paths.map { analyzer.physicalExtents(forFileAt: $0) }
+        return paths.indices.map { index in
+            let same = extents[index].isEmpty ? [] : extents.indices.filter { extents[$0] == extents[index] }
+            // A clone counts its size once for the whole set, any other file only the blocks nobody else uses.
+            return same.count > 1 ? (nil, same[0]) : (APFSExtentAnalyzer.privateBytes(paths[index]), nil)
+        }
+    }
+
+    /// The estimates add up to what the whole batch frees.
+    public func buildRemovalFindings(for items: [DuplicateFileItem], in groups: [DuplicateGroup]) -> [Finding] {
+        var removed = Set<String>()
+        return items.map { item in
+            guard let group = groups.first(where: { $0.files.contains { $0.path == item.path } }) else { return buildRemovalFinding(for: item) }
+            let before = group.freedBytes(removing: removed)
+            removed.insert(item.path)
+            return buildRemovalFinding(for: item, freed: group.freedBytes(removing: removed) - before)
+        }
+    }
+
+    public func buildRemovalFinding(for item: DuplicateFileItem, freed: Int64? = nil) -> Finding {
         Finding(
             path: item.path,
             displayName: item.name,
             category: "Дубликаты файлов",
-            estimatedBytes: item.sizeBytes,
+            estimatedBytes: freed ?? item.diskBytes,
             risk: item.isReadOnly ? .personal : .review,
             source: .userChoice,
             explanation: "Точный побайтовый дубликат (SHA-256 подтверждён).",
@@ -258,12 +303,12 @@ public final class DuplicatesScanner: Sendable {
         return checked == paths
     }
 
-    private static func fullSHA256(path: String, expectedSize: Int64) -> String? {
-        digest(path: path, size: expectedSize, sample: false)
+    private static func fullSHA256(path: String, expectedSize: Int64, token: ScanCancellationToken? = nil) -> String? {
+        digest(path: path, size: expectedSize, sample: false, token: token)
     }
 
     /// Keep a single buffer per worker even when hashing large archives on a GCD queue.
-    private static func digest(path: String, size: Int64, sample: Bool) -> String? {
+    private static func digest(path: String, size: Int64, sample: Bool, token: ScanCancellationToken? = nil) -> String? {
         let local = path.hasPrefix("/tmp/") || path.hasPrefix("/var/") ? "/private" + path : path
         let fd = open(local, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { return nil }
@@ -279,6 +324,7 @@ public final class DuplicatesScanner: Sendable {
         func consume(_ start: Int64, _ end: Int64) -> Bool {
             var offset = start
             while offset < end {
+                if token?.isCancelled == true { return false }
                 let count = pread(fd, buffer.baseAddress, min(capacity, Int(end - offset)), offset)
                 if count < 0 && errno == EINTR { continue }
                 guard count > 0 else { return false }

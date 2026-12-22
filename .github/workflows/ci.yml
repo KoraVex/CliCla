@@ -12,7 +12,7 @@ jobs:
   verify:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Shell syntax check
         run: |
@@ -30,6 +30,9 @@ jobs:
 
       - name: Prevent local downgrades
         run: bash scripts/test-update-version.sh
+
+      - name: Release signing refuses a wrong key
+        run: bash scripts/test-sign-release.sh
 
       - name: Installer refuses unsuitable Macs
         run: bash scripts/test-install.sh

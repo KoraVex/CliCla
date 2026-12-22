@@ -4,6 +4,7 @@ import CliClaCore
 @main
 struct CliClaCLI {
     static func main() async {
+        CloudPolicy.keepFilesInCloud()
         let args = Array(CommandLine.arguments.dropFirst())
         let command = args.first ?? "scan"
         let orchestrator = CliClaOrchestrator()

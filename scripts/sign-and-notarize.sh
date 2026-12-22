@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Signs CliCla.app with Developer ID Application + Hardened Runtime,
-# builds the DMG, submits to Apple Notary Service, staples the ticket,
-# and verifies with Gatekeeper (spctl).
+# Signs CliCla.app with Developer ID Application + Hardened Runtime, notarizes and staples it,
+# then packs the stapled app into the ZIP (in-app update, Homebrew) and the DMG.
+# Gatekeeper must accept both; any refusal stops the script.
+# The ZIP still needs its Ed25519 signature: swift scripts/sign-release.swift build/CliCla-<version>.zip
 #
 # Required environment variables:
 #   DEVELOPER_ID_IDENTITY  e.g. "Developer ID Application: Your Name (TEAMID)"
@@ -21,31 +22,38 @@ STAGE_DIR="$(mktemp -d /tmp/clicla-notary.XXXXXX)"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 APP_DIR="$STAGE_DIR/CliCla.app"
 DMG_PATH="$ROOT_DIR/build/CliCla-${VERSION}.dmg"
+ZIP_PATH="$ROOT_DIR/build/CliCla-${VERSION}.zip"
 
 echo "1/5 Building release CliCla.app..."
 "$ROOT_DIR/scripts/build-app.sh" "$APP_DIR"
 
 echo "2/5 Signing CliCla.app with Hardened Runtime..."
-codesign --force --deep --options runtime --timestamp \
-  --sign "$DEVELOPER_ID_IDENTITY" \
-  "$APP_DIR"
+codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_IDENTITY" "$APP_DIR"
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 
-echo "3/5 Creating signed DMG..."
+notarize() {
+  xcrun notarytool submit "$1" --keychain-profile "$NOTARY_KEYCHAIN_PROFILE" --wait
+}
+
+echo "3/5 Notarizing the app..."
+ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
+notarize "$ZIP_PATH"
+xcrun stapler staple "$APP_DIR"
+spctl --assess --type execute --verbose=2 "$APP_DIR"
+
+echo "4/5 Packing the stapled app..."
+rm -f "$ZIP_PATH"
+ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
 ln -s /Applications "$STAGE_DIR/Applications"
 hdiutil create -volname "CliCla ${VERSION}" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG_PATH"
-rm -rf "$STAGE_DIR"
-
 codesign --force --timestamp --sign "$DEVELOPER_ID_IDENTITY" "$DMG_PATH"
 
-echo "4/5 Submitting DMG to Apple Notary Service..."
-xcrun notarytool submit "$DMG_PATH" \
-  --keychain-profile "$NOTARY_KEYCHAIN_PROFILE" \
-  --wait
-
-echo "5/5 Stapling notarization ticket & verifying Gatekeeper..."
+echo "5/5 Notarizing the DMG..."
+notarize "$DMG_PATH"
 xcrun stapler staple "$DMG_PATH"
-xcrun stapler validate "$DMG_PATH"
-spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG_PATH" || true
+spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG_PATH"
+for file in "$ZIP_PATH" "$DMG_PATH"; do
+  (cd build && shasum -a 256 "$(basename "$file")" > "$(basename "$file").sha256")
+done
 
-echo "Release artifact notarized and ready: $DMG_PATH"
+echo "Notarized and ready: $ZIP_PATH, $DMG_PATH"

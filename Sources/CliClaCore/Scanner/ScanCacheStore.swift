@@ -34,6 +34,8 @@ public actor ScanCacheStore {
             return nil
         }
 
+        // The app and the command line tool may write at the same time.
+        sqlite3_busy_timeout(handle, 3000)
         let schema = """
         CREATE TABLE IF NOT EXISTS folder_snapshots (
             path TEXT PRIMARY KEY,
@@ -56,7 +58,9 @@ public actor ScanCacheStore {
         return handle
     }
 
-    public func saveSnapshots(_ nodes: [ScannedNode]) {
+    /// With `roots` the snapshot replaces everything known below them, so deleted folders are forgotten.
+    /// The roots stay in the table: a folder that appears later is then recognized as new.
+    public func saveSnapshots(_ nodes: [ScannedNode], roots: [String] = []) {
         guard let db else { return }
         let sql = """
         INSERT OR REPLACE INTO folder_snapshots
@@ -68,7 +72,17 @@ public actor ScanCacheStore {
         defer { sqlite3_finalize(stmt) }
 
         let now = Date().timeIntervalSince1970
-        sqlite3_exec(db, "BEGIN TRANSACTION;", nil, nil, nil)
+        guard sqlite3_exec(db, "BEGIN IMMEDIATE;", nil, nil, nil) == SQLITE_OK else { return }
+        for root in roots {
+            for sql in ["DELETE FROM folder_snapshots WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/';",
+                        "INSERT OR REPLACE INTO folder_snapshots VALUES (?1, 0, 0, 0, 0);"] {
+                var edit: OpaquePointer?
+                guard sqlite3_prepare_v2(db, sql, -1, &edit, nil) == SQLITE_OK else { continue }
+                sqlite3_bind_text(edit, 1, (root as NSString).utf8String, -1, transient)
+                sqlite3_step(edit)
+                sqlite3_finalize(edit)
+            }
+        }
         for node in nodes {
             sqlite3_reset(stmt)
             sqlite3_bind_text(stmt, 1, (node.path as NSString).utf8String, -1, transient)

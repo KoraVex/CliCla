@@ -63,6 +63,19 @@ public final class APFSExtentAnalyzer: Sendable {
         return extents
     }
 
+    /// Bytes that come back when only this file is deleted: blocks shared with a clone do not count.
+    static func privateBytes(_ path: String) -> Int64? {
+        var list = attrlist()
+        list.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        list.forkattr = UInt32(ATTR_CMNEXT_PRIVATESIZE)
+        let size = MemoryLayout<UInt32>.size + MemoryLayout<off_t>.size
+        return withUnsafeTemporaryAllocation(byteCount: size, alignment: 4) { buffer in
+            guard getattrlist(path, &list, buffer.baseAddress!, size, UInt32(FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED)) == 0,
+                  buffer.loadUnaligned(as: UInt32.self) == UInt32(size) else { return nil }
+            return max(0, buffer.loadUnaligned(fromByteOffset: 4, as: off_t.self))
+        }
+    }
+
     /// Analyzes a set of file paths and deduplicates APFS clone extents that map to the same physical disk offset.
     public func analyzeFiles(_ paths: [String]) -> CloneAnalysis {
         var seenExtents = Set<PhysicalExtent>()

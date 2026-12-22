@@ -40,12 +40,13 @@ public final class LocalAIModelsScanner: Sendable {
 
     public func scan(
         homeDirectory: String = NSHomeDirectory(),
-        scanner: DiskScanner = DiskScanner()
+        scanner: DiskScanner = DiskScanner(),
+        token: ScanCancellationToken? = nil
     ) -> [LocalAIModelRecord] {
         var results: [LocalAIModelRecord] = []
         results.append(contentsOf: scanOllamaModels(homeDirectory: homeDirectory))
-        results.append(contentsOf: scanLMStudioModels(homeDirectory: homeDirectory, scanner: scanner))
-        results.append(contentsOf: scanHuggingFaceModels(homeDirectory: homeDirectory, scanner: scanner))
+        results.append(contentsOf: scanLMStudioModels(homeDirectory: homeDirectory, scanner: scanner, token: token))
+        results.append(contentsOf: scanHuggingFaceModels(homeDirectory: homeDirectory, scanner: scanner, token: token))
         return results.sorted { $0.allocatedBytes > $1.allocatedBytes }
     }
 
@@ -136,7 +137,7 @@ public final class LocalAIModelsScanner: Sendable {
         return records
     }
 
-    private func scanLMStudioModels(homeDirectory: String, scanner: DiskScanner) -> [LocalAIModelRecord] {
+    private func scanLMStudioModels(homeDirectory: String, scanner: DiskScanner, token: ScanCancellationToken?) -> [LocalAIModelRecord] {
         let roots = [
             "\(homeDirectory)/.lmstudio/models",
             "\(homeDirectory)/.cache/lm-studio/models"
@@ -153,7 +154,7 @@ public final class LocalAIModelsScanner: Sendable {
                 for repo in repos where !repo.hasPrefix(".") {
                     let repoPath = (pubPath as NSString).appendingPathComponent(repo)
                     guard seen.insert(repoPath).inserted,
-                          let measured = scanner.measurePath(repoPath),
+                          let measured = scanner.measurePath(repoPath, token: token),
                           measured.allocatedBytes >= 10 * 1024 * 1024 else { continue }
                     records.append(
                         LocalAIModelRecord(
@@ -169,7 +170,7 @@ public final class LocalAIModelsScanner: Sendable {
         return records
     }
 
-    private func scanHuggingFaceModels(homeDirectory: String, scanner: DiskScanner) -> [LocalAIModelRecord] {
+    private func scanHuggingFaceModels(homeDirectory: String, scanner: DiskScanner, token: ScanCancellationToken?) -> [LocalAIModelRecord] {
         let hubRoot = "\(homeDirectory)/.cache/huggingface/hub"
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(atPath: hubRoot) else { return [] }
@@ -177,7 +178,7 @@ public final class LocalAIModelsScanner: Sendable {
         var records: [LocalAIModelRecord] = []
         for entry in entries where entry.hasPrefix("models--") {
             let full = (hubRoot as NSString).appendingPathComponent(entry)
-            guard let measured = scanner.measurePath(full),
+            guard let measured = scanner.measurePath(full, token: token),
                   measured.allocatedBytes >= 10 * 1024 * 1024 else { continue }
             let cleanName = entry
                 .replacingOccurrences(of: "models--", with: "")

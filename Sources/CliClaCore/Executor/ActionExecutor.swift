@@ -168,8 +168,11 @@ public final class ActionExecutor: Sendable {
             let (ok, error) = DirectUnlink.remove(finding.path, expected: expected)
             return (ok, error ?? "Удалено напрямую (O_NOFOLLOW).")
         case .nativeCommand(let executable, let arguments, let display):
-            let out = ShellRunner.run(executable: executable, arguments: arguments, timeoutSeconds: 120)
+            let out = ShellRunner.run(executable: executable, arguments: arguments, timeoutSeconds: 900)
             if out.exitCode == 0 { return (true, "Выполнено: \(display)") }
+            if out.exitCode == ShellRunner.timedOut {
+                return (false, "Команда не закончила работу за 15 минут и остановлена. Часть данных могла удалиться.")
+            }
             return (false, "Ошибка (\(out.exitCode)): \(out.stderr.prefix(200))")
         case .launchdBootoutAndTrash(let label, let plistPath):
             guard !label.isEmpty, !label.contains("/"), !label.utf8.contains(0),

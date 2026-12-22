@@ -170,11 +170,12 @@ public struct SystemMetricsCollector: Sendable {
                     path: dockerRaw,
                     displayName: "Docker Desktop: неиспользуемые образы и кэш",
                     category: "VM и AI-рантаймы",
-                    estimatedBytes: node.allocatedBytes,
+                    // Only Docker knows how much of its disk is unused, and it tells after the cleanup.
+                    estimatedBytes: 0,
                     isApproximateSize: true,
                     risk: .review,
                     source: .systemCollector,
-                    explanation: "Образ диска Docker VM. Очищать можно только штатной командой `docker system prune`, не удаляя Docker.raw вручную.",
+                    explanation: "Образ диска Docker занимает \(ByteFormat.string(node.allocatedBytes)), освободится только неиспользуемая часть. Очищать можно только штатной командой `docker system prune`, не удаляя Docker.raw вручную.",
                     consequence: "Удалятся остановленные контейнеры, неиспользуемые сети и dangling-образы.",
                     action: .nativeCommand(
                         executable: dockerBin,

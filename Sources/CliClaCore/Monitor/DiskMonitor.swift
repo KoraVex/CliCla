@@ -63,6 +63,25 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
     }
 }
 
+/// Remembers free space for a day, so a slow leak adds up instead of being forgotten at every check.
+struct FreeSpaceTrend {
+    private var samples: [(time: Date, bytes: Int64)] = []
+    static let window: TimeInterval = 24 * 3600
+
+    var last: Int64? { samples.last?.bytes }
+
+    /// Adds a sample and returns how far it is below the best one of the last day.
+    mutating func add(_ bytes: Int64, at time: Date) -> Int64 {
+        samples.removeAll { time.timeIntervalSince($0.time) > Self.window || $0.time > time }
+        let best = samples.map(\.bytes).max() ?? bytes
+        samples.append((time, bytes))
+        return max(0, best - bytes)
+    }
+
+    /// After an alert only new losses count.
+    mutating func restart() { samples = Array(samples.suffix(1)) }
+}
+
 /// Ultra-lightweight background disk watcher (NO FSEvents storm).
 /// Samples volume capacity periodically via statfs; ONLY runs a targeted diff-scan
 /// against the SQLite snapshot cache when free space drops past the configured threshold.
@@ -71,7 +90,7 @@ public actor DiskMonitor {
     private let scanner: DiskScanner
     private let cacheStore: ScanCacheStore
 
-    private var lastSampledAvailableBytes: Int64?
+    private var trend = FreeSpaceTrend()
     private var monitorTask: Task<Void, Never>?
     public private(set) var recentAlerts: [MonitorAlert] = []
     public private(set) var lastCheckTime: Date?
@@ -98,7 +117,8 @@ public actor DiskMonitor {
         monitorTask = Task {
             // Take initial baseline sample immediately without triggering an alert
             let initial = metricsCollector.availableBytes()
-            self.lastSampledAvailableBytes = initial
+            self.trend = FreeSpaceTrend()
+            if let initial { _ = self.trend.add(initial, at: Date()) }
             self.lastMeasuredAvailableBytes = initial
             self.lastCheckTime = Date()
 
@@ -128,10 +148,8 @@ public actor DiskMonitor {
         self.lastCheckTime = now
         self.lastMeasuredAvailableBytes = current
 
-        let previous = lastSampledAvailableBytes ?? current
-        self.lastSampledAvailableBytes = current
-
-        let dropBytes = max(0, previous - current)
+        let previous = trend.last ?? current
+        let dropBytes = trend.add(current, at: now)
         let dropThresholdBytes = Int64(settings.dropThresholdMB) * 1_000_000
         let lowSpaceBytes = Int64(settings.lowSpaceWarningGB) * 1_000_000_000
 
@@ -139,6 +157,7 @@ public actor DiskMonitor {
         guard dropBytes > 0, dropBytes >= dropThresholdBytes || crossedLowSpace else {
             return nil
         }
+        trend.restart()
 
         let growers = await computeGrowthDiff(roots: roots)
         let summary: String
@@ -170,8 +189,10 @@ public actor DiskMonitor {
         minGrowthBytes: Int64 = 50 * 1024 * 1024
     ) async -> [FolderGrowthDelta] {
         let previousMap = await cacheStore.loadPreviousBytes()
-        let currentStats = scanner.scanRoots(roots, options: DiskScanner.Options(minTopLevelBytes: minGrowthBytes))
-        await cacheStore.saveSnapshots(currentStats.nodes)
+        // The same detail as a full scan: a folder that was below the limit must not look brand new.
+        let options = DiskScanner.Options()
+        let currentStats = scanner.scanRoots(roots, options: options)
+        await cacheStore.saveSnapshots(currentStats.nodes, roots: roots)
 
         return Self.diffSnapshots(
             previous: previousMap,
@@ -186,21 +207,34 @@ public actor DiskMonitor {
         current: [ScannedNode],
         minGrowthBytes: Int64 = 50 * 1024 * 1024
     ) -> [FolderGrowthDelta] {
-        var deltas: [FolderGrowthDelta] = []
+        /// A folder without an earlier size is new only when its surroundings were measured before.
+        let measured = Set(previous.keys).union(previous.keys.map { ($0 as NSString).deletingLastPathComponent })
+        func earlier(_ path: String) -> Int64? {
+            if let known = previous[path] { return known }
+            var parent = path
+            while parent != "/", !parent.isEmpty {
+                parent = (parent as NSString).deletingLastPathComponent
+                if measured.contains(parent) { return 0 }
+            }
+            return nil
+        }
+        var grown: [String: FolderGrowthDelta] = [:]
         for node in current {
-            let prev = previous[node.path] ?? 0
-            let diff = node.allocatedBytes - prev
-            if diff >= minGrowthBytes {
-                deltas.append(
-                    FolderGrowthDelta(
-                        path: node.path,
-                        name: node.name,
-                        previousBytes: prev,
-                        currentBytes: node.allocatedBytes
-                    )
-                )
+            guard let prev = earlier(node.path), node.allocatedBytes - prev >= minGrowthBytes else { continue }
+            grown[node.path] = FolderGrowthDelta(path: node.path, name: node.name, previousBytes: prev,
+                                                 currentBytes: node.allocatedBytes)
+        }
+        // Growth inside a listed subfolder belongs to that subfolder. `Library` grows with everything in it.
+        var own = grown.mapValues(\.deltaBytes)
+        for (path, delta) in grown {
+            var parent = path
+            while parent != "/", !parent.isEmpty {
+                parent = (parent as NSString).deletingLastPathComponent
+                if own[parent] != nil { own[parent]! -= delta.deltaBytes; break }
             }
         }
-        return deltas.sorted { $0.deltaBytes > $1.deltaBytes }
+        return grown.values.filter { own[$0.path]! >= minGrowthBytes }.sorted {
+            own[$0.path]! == own[$1.path]! ? $0.path < $1.path : own[$0.path]! > own[$1.path]!
+        }
     }
 }

@@ -84,13 +84,7 @@ struct LargeFilesView: View {
                     NeoMenuFace(title: t("Папки", "Folders") + (vm.extraRoots.isEmpty ? "" : " +\(vm.extraRoots.count)"), icon: .folder)
                 }
                 .neoMenu().disabled(vm.isScanningLargeFiles)
-                NeoButton(
-                    title: vm.isScanningLargeFiles ? t("Ищу...", "Scanning...") : t("Сканировать", "Scan"),
-                    icon: .refresh,
-                    variant: .primary,
-                    compact: true,
-                    disabled: vm.isScanningLargeFiles
-                ) {
+                ScanButton(vm: vm, scan: .large, title: t("Сканировать", "Scan"), running: vm.isScanningLargeFiles, icon: .refresh, variant: .primary) {
                     Task { await vm.scanLargeFiles() }
                 }
             }

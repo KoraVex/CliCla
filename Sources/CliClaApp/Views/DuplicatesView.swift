@@ -33,8 +33,8 @@ struct DuplicatesView: View {
         let removable = vm.duplicateGroups.filter { !$0.extraCopies.isEmpty }
         let locked = vm.duplicateGroups.filter(\.extraCopies.isEmpty)
         let extras = removable.flatMap(\.extraCopies)
-        let extraBytes = extras.reduce(Int64(0)) { $0 + $1.sizeBytes }
-        let selectedBytes = selectedItems.reduce(Int64(0)) { $0 + $1.sizeBytes }
+        let extraBytes = removable.reduce(Int64(0)) { $0 + $1.reclaimableBytes }
+        let selectedBytes = vm.duplicateGroups.reduce(Int64(0)) { $0 + $1.freedBytes(removing: selectedPaths) }
 
         VStack(spacing: 0) {
             NeoPageHeader(
@@ -47,13 +47,7 @@ struct DuplicatesView: View {
                 metric: extras.isEmpty ? nil : "\(extras.count) · \(ByteFormat.string(extraBytes))",
                 accent: NeoTheme.cobalt
             ) {
-                NeoButton(
-                    title: vm.isScanningDuplicates ? t("Ищу...", "Scanning...") : t("Найти дубликаты", "Find duplicates"),
-                    icon: .duplicates,
-                    variant: .primary,
-                    compact: true,
-                    disabled: vm.isScanningDuplicates || vm.isCleaning
-                ) {
+                ScanButton(vm: vm, scan: .duplicates, title: t("Найти дубликаты", "Find duplicates"), running: vm.isScanningDuplicates, icon: .duplicates, variant: .primary, disabled: vm.isCleaning) {
                     Task {
                         await vm.scanDuplicates()
                         selectedPaths.removeAll()
@@ -144,8 +138,8 @@ struct DuplicatesView: View {
         }
         .neoConfirm(t("Перенести копии в Корзину?", "Move copies to Trash?"), isPresented: $showConfirmBatchTrash,
             confirm: t("В Корзину", "Move to Trash") + " (\(selectedItems.count))", language: vm.language,
-            message: t("Выбрано \(ByteFormat.string(selectedBytes)). В каждой группе останется одна проверенная копия. Файлы можно вернуть из Корзины.",
-                       "Selected \(ByteFormat.string(selectedBytes)). One verified copy stays in every group. You can restore files from Trash.")) {
+            message: t("Освободится \(ByteFormat.string(selectedBytes)) после очистки Корзины. В каждой группе останется одна проверенная копия. Файлы можно вернуть из Корзины.",
+                       "This frees \(ByteFormat.string(selectedBytes)) once the Trash is emptied. One verified copy stays in every group. You can restore files from Trash.")) {
             Task {
                 await vm.trashDuplicates(selectedItems)
                 selectedPaths.removeAll()
@@ -156,7 +150,7 @@ struct DuplicatesView: View {
     private func panel(_ group: DuplicateGroup) -> some View {
         NeoPanel(
             title: "\(group.files.first?.name ?? t("ФАЙЛ", "FILE")) · \(t("ФАЙЛОВ", "FILES")): \(group.files.count)",
-            badge: "\(ByteFormat.string(group.fileSizeBytes)) · \(t("ЛИШНЕЕ", "EXTRA")) \(ByteFormat.string(group.extraCopies.reduce(0) { $0 + $1.sizeBytes }))",
+            badge: "\(ByteFormat.string(group.fileSizeBytes)) · \(t("ЛИШНЕЕ", "EXTRA")) \(ByteFormat.string(group.reclaimableBytes))",
             padding: 10
         ) {
             VStack(spacing: 6) {
@@ -186,6 +180,11 @@ struct DuplicatesView: View {
                                         NeoTag(text: file.isServiceCopy
                                                ? t("ФАЙЛ ПРОГРАММЫ", "APP FILE")
                                                : t("ВАШ ФАЙЛ", "YOUR FILE"), color: NeoTheme.slate)
+                                    }
+                                    if file.cloneSet != nil || file.diskBytes < file.sizeBytes / 2 {
+                                        NeoTag(text: t("ОБЩЕЕ МЕСТО", "SHARED SPACE"), color: NeoTheme.slate)
+                                            .help(t("macOS хранит такие копии один раз. Пока жива другая копия, место не освободится.",
+                                                    "macOS stores such copies once. No space is freed while another copy exists."))
                                     }
                                     if file.isSuggestedKeep {
                                         NeoTag(text: t("ОСТАВИТЬ", "KEEP"), color: NeoTheme.phosphor, inverted: true)

@@ -112,7 +112,8 @@ public final class ProjectArtifactsScanner: Sendable {
         scanner: DiskScanner = DiskScanner(),
         openFiles: ContextEnricher.OpenFilesSnapshot? = nil,
         minBytes: Int64 = 20 * 1024 * 1024,
-        maxDepth: Int = 12
+        maxDepth: Int = 12,
+        token: ScanCancellationToken? = nil
     ) -> [ProjectArtifactRecord] {
         let fm = FileManager.default
         // `Code` and `code` are one folder on a case-insensitive disk, and a root can sit inside another.
@@ -132,6 +133,7 @@ public final class ProjectArtifactsScanner: Sendable {
         for root in expandedRoots {
             var stack: [(String, Int)] = [(root, 0)]
             while let (dirPath, depth) = stack.popLast() {
+                if token?.isCancelled == true { return [] }
                 var folder = stat()
                 guard stat(dirPath, &folder) == 0, firstVisit(folder) else { continue }
                 guard let entries = autoreleasepool(invoking: { try? fm.contentsOfDirectory(atPath: dirPath) }) else { continue }
@@ -193,7 +195,7 @@ public final class ProjectArtifactsScanner: Sendable {
 
         DispatchQueue.concurrentPerform(iterations: immutableCandidates.count) { idx in
             let cand = immutableCandidates[idx]
-            guard let measured = scanner.measurePath(cand.artifactPath),
+            guard let measured = scanner.measurePath(cand.artifactPath, token: token),
                   measured.allocatedBytes >= minBytes else { return }
 
             let lastActivity = projectLastActivityDate(projectPath: cand.projectPath, fallback: measured.lastModified)

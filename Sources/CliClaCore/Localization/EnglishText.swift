@@ -83,6 +83,8 @@ public enum EnglishText {
         // SafetyGuard
         Template("Заблокировано SafetyGuard: {t}", "Blocked by SafetyGuard: {t}"),
         Template("Симлинк ведёт в защищённый путь ({}): {t}", "The symlink leads to a protected path ({}): {t}"),
+        Template("Образ диска Docker занимает {}, освободится только неиспользуемая часть. Очищать можно только штатной командой `docker system prune`, не удаляя Docker.raw вручную.",
+                 "The Docker disk image takes {}. Only its unused part will be freed. Clean it only with the standard `docker system prune` command. Do not delete Docker.raw by hand."),
         Template("Защищённый системный или приватный путь ({}).", "Protected system or private path ({})."),
         Template("Git-репозиторий содержит {t} — удаление закрыто.", "The Git repository has {t}. Removal is off."),
         Template("Используется запущенным процессом ({}) — закройте приложение перед очисткой.",
@@ -545,6 +547,13 @@ public enum EnglishText {
             "It contains keys, passwords or backups. Remove it in Finder if you are sure.",
         "Внутри есть данные программы. Удалите их через саму программу или раздел «Удаление программ».":
             "It contains app data. Remove it in the app itself or in the Uninstaller section.",
+        "Команда не закончила работу за 15 минут и остановлена. Часть данных могла удалиться.":
+            "The command did not finish within 15 minutes and was stopped. Some data may have been removed.",
+        "Внутри все контейнеры и тома Docker. Очистите их командой `docker system prune`.":
+            "It holds all Docker containers and volumes. Clean them with `docker system prune`.",
+        "В архиве другая программа.": "The archive contains another app.",
+        "Версия в архиве не совпадает с версией релиза.": "The version in the archive does not match the release.",
+        "Установлена такая же или более новая версия.": "The same or a newer version is installed.",
         "Структура кэша Go изменилась. Повторите проверку.": "The Go cache structure changed. Scan again.",
         "Программа запущена или формат кэша изменился. Закройте её и повторите проверку.":
             "The app is running or the cache format changed. Close the app and scan again.",

@@ -33,13 +33,7 @@ struct AIModelsView: View {
                 metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes))",
                 accent: NeoTheme.teal
             ) {
-                NeoButton(
-                    title: vm.isScanningAIModels ? t("Ищу...", "Scanning...") : t("Обновить", "Refresh"),
-                    icon: .refresh,
-                    variant: .primary,
-                    compact: true,
-                    disabled: vm.isScanningAIModels
-                ) {
+                ScanButton(vm: vm, scan: .models, title: t("Обновить", "Refresh"), running: vm.isScanningAIModels, icon: .refresh, variant: .primary) {
                     Task { await vm.scanLocalAIModels() }
                 }
             }

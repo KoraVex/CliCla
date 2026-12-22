@@ -4,6 +4,7 @@ import CliClaCore
 @main
 struct CliClaMacApp: App {
     @NSApplicationDelegateAdaptor(CliClaDelegate.self) private var delegate
+    init() { CloudPolicy.keepFilesInCloud() }
     @Environment(\.openWindow) private var openWindow
     private var vm: CleanerViewModel { delegate.vm }
 

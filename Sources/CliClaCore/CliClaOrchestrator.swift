@@ -96,7 +96,7 @@ public final class CliClaOrchestrator: Sendable {
                               findings: [], grayZoneNodes: [], fullDiskAccessGranted: fdaGranted,
                               totalScannedFiles: scanStats.totalFiles)
         }
-        await cacheStore.saveSnapshots(scanStats.nodes)
+        await cacheStore.saveSnapshots(scanStats.nodes, roots: roots)
 
         onProgress?("Применяю правила очистки...")
         let eval = rulesEngine.evaluate(

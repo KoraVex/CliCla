@@ -44,13 +44,7 @@ struct ProjectArtifactsView: View {
                 metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes))",
                 accent: NeoTheme.cobalt
             ) {
-                NeoButton(
-                    title: vm.isScanningProjects ? t("Ищу...", "Scanning...") : t("Сканировать", "Scan"),
-                    icon: .refresh,
-                    variant: .primary,
-                    compact: true,
-                    disabled: vm.isScanningProjects
-                ) {
+                ScanButton(vm: vm, scan: .projects, title: t("Сканировать", "Scan"), running: vm.isScanningProjects, icon: .refresh, variant: .primary) {
                     Task { await vm.scanProjectArtifacts() }
                 }
             }

@@ -33,13 +33,7 @@ struct VMImagesView: View {
                 metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalBytes, approximate: true))",
                 accent: NeoTheme.cobalt
             ) {
-                NeoButton(
-                    title: vm.isScanningVMs ? t("Ищу...", "Scanning...") : t("Обновить", "Refresh"),
-                    icon: .refresh,
-                    variant: .primary,
-                    compact: true,
-                    disabled: vm.isScanningVMs
-                ) {
+                ScanButton(vm: vm, scan: .machines, title: t("Обновить", "Refresh"), running: vm.isScanningVMs, icon: .refresh, variant: .primary) {
                     Task { await vm.scanVMImages() }
                 }
             }
@@ -91,6 +85,11 @@ struct VMImagesView: View {
                                                 NeoTag(text: t("ЗАПУЩЕНА", "RUNNING"), color: NeoTheme.amber, inverted: true)
                                             }
                                         }
+                                        if !rec.isRemovable {
+                                            Text(t("Здесь все контейнеры и тома Docker. Очищайте их командой docker system prune.",
+                                                   "This holds all Docker containers and volumes. Clean them with docker system prune."))
+                                                .font(NeoTheme.body(12)).foregroundStyle(NeoTheme.inkMuted)
+                                        }
                                         Text(rec.path)
                                             .font(NeoTheme.micro(11))
                                             .foregroundStyle(NeoTheme.inkMuted)
@@ -114,7 +113,7 @@ struct VMImagesView: View {
                                         icon: .trash,
                                         variant: .danger,
                                         compact: true,
-                                        disabled: rec.isRunning || vm.isCleaning
+                                        disabled: rec.isRunning || !rec.isRemovable || vm.isCleaning
                                     ) {
                                         vmPendingTrash = rec
                                     }

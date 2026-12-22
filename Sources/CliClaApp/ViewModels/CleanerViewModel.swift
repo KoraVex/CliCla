@@ -224,6 +224,8 @@ public final class CleanerViewModel {
     private let localRepoUpdater = LocalRepoUpdater()
     private let githubUpdater = GitHubReleaseUpdater()
     private let diskMonitor: DiskMonitor
+    private var manualTokens: [ManualScan: ScanCancellationToken] = [:]
+    private(set) var stopping = Set<ManualScan>()
     private static let aiConfigKey = "clicla.aiConfig.v1"
     private static let monitorSettingsKey = "clicla.monitorSettings.v1"
     private static let languageKey = "clicla.language.v1"
@@ -466,14 +468,28 @@ public final class CleanerViewModel {
         self.isCheckingGrowth = false
     }
 
+    /// Searches the user starts by hand. Each can be stopped, and then the previous results stay on screen.
+    enum ManualScan: Hashable { case apps, large, projects, duplicates, models, machines }
+
+    func cancel(_ scan: ManualScan) {
+        manualTokens[scan]?.cancel()
+        stopping.insert(scan)
+    }
+
+    private func manual<T: Sendable>(_ scan: ManualScan, _ work: @escaping @Sendable (ScanCancellationToken) -> T) async -> T? {
+        let token = ScanCancellationToken()
+        manualTokens[scan] = token
+        let value = await Task.detached(priority: .userInitiated) { work(token) }.value
+        manualTokens[scan] = nil
+        stopping.remove(scan)
+        return token.isCancelled ? nil : value
+    }
+
     public func scanInstalledApps() async {
         guard !isScanningApps else { return }
         isScanningApps = true
         let uninstallerRef = self.uninstaller
-        let apps = await Task.detached(priority: .userInitiated) {
-            uninstallerRef.discoverInstalledApps()
-        }.value
-        self.installedApps = apps
+        if let apps = await manual(.apps, { uninstallerRef.discoverInstalledApps(token: $0) }) { installedApps = apps }
         self.isScanningApps = false
     }
 
@@ -764,11 +780,11 @@ public final class CleanerViewModel {
         let roots = LargeFilesScanner.defaultRoots + extra
         let ignore = orchestrator.ignoreStore
         let scanner = self.largeFilesScanner
-        let found = await Task.detached(priority: .userInitiated) {
+        let found = await manual(.large) { token in
             let excluded = ignore.loadPaths()
-            return scanner.scan(roots: roots, minBytes: minBytes).filter { !ignore.isIgnored($0.path, ignoredPaths: excluded) }
-        }.value
-        self.largeFiles = found
+            return scanner.scan(roots: roots, minBytes: minBytes, token: token).filter { !ignore.isIgnored($0.path, ignoredPaths: excluded) }
+        }
+        if let found { largeFiles = found }
         self.isScanningLargeFiles = false
     }
 
@@ -791,11 +807,10 @@ public final class CleanerViewModel {
         let projScanner = self.projectArtifactsScanner
         let diskScanner = orchestrator.scanner
         let enricher = orchestrator.enricher
-        let found = await Task.detached(priority: .userInitiated) {
-            let openFiles = enricher.snapshotOpenFiles()
-            return projScanner.scan(scanner: diskScanner, openFiles: openFiles)
-        }.value
-        self.projectArtifacts = found
+        let found = await manual(.projects) { token in
+            projScanner.scan(scanner: diskScanner, openFiles: enricher.snapshotOpenFiles(), token: token)
+        }
+        if let found { projectArtifacts = found }
         self.isScanningProjects = false
     }
 
@@ -971,11 +986,11 @@ public final class CleanerViewModel {
         isScanningDuplicates = true
         let extended = extendedDuplicates
         let scanner = self.duplicatesScanner
-        let groups = await Task.detached(priority: .userInitiated) {
-            extended ? scanner.scanExtended() : scanner.scan()
-        }.value
-        completedDuplicateScan = true
-        self.duplicateGroups = groups
+        let groups = await manual(.duplicates) { extended ? scanner.scanExtended(token: $0) : scanner.scan(token: $0) }
+        if let groups {
+            completedDuplicateScan = true
+            duplicateGroups = groups
+        }
         self.isScanningDuplicates = false
     }
 
@@ -993,7 +1008,7 @@ public final class CleanerViewModel {
                                  "Keep one unchanged copy per group and scan again.", lang: language)
             return
         }
-        let findingsList = items.map { duplicatesScanner.buildRemovalFinding(for: $0) }
+        let findingsList = duplicatesScanner.buildRemovalFindings(for: items, in: groups)
         let results = await orchestrator.executor.execute(findings: findingsList, dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
@@ -1011,10 +1026,7 @@ public final class CleanerViewModel {
         isScanningAIModels = true
         let scanner = self.aiModelsScanner
         let disk = orchestrator.scanner
-        let models = await Task.detached(priority: .userInitiated) {
-            scanner.scan(scanner: disk)
-        }.value
-        self.localAIModels = models
+        if let models = await manual(.models, { scanner.scan(scanner: disk, token: $0) }) { localAIModels = models }
         self.isScanningAIModels = false
     }
 
@@ -1074,11 +1086,8 @@ public final class CleanerViewModel {
         let scanner = self.vmImagesScanner
         let disk = orchestrator.scanner
         let enricher = orchestrator.enricher
-        let found = await Task.detached(priority: .userInitiated) {
-            let openFiles = enricher.snapshotOpenFiles()
-            return scanner.scan(scanner: disk, openFiles: openFiles)
-        }.value
-        self.vmImages = found
+        let found = await manual(.machines) { scanner.scan(scanner: disk, openFiles: enricher.snapshotOpenFiles(), token: $0) }
+        if let found { vmImages = found }
         self.isScanningVMs = false
     }
 

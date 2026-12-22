@@ -43,13 +43,7 @@ struct UninstallerView: View {
             ) {
                 NeoButton(title: t("Остатки…", "Leftovers…"), compact: true) { reviewingLeftovers = true }
                     .disabled(vm.isScanningApps || vm.isCleaning)
-                NeoButton(
-                    title: vm.isScanningApps ? t("Ищу...", "Scanning...") : t("Обновить", "Refresh"),
-                    icon: .refresh,
-                    variant: .secondary,
-                    compact: true,
-                    disabled: vm.isScanningApps
-                ) {
+                ScanButton(vm: vm, scan: .apps, title: t("Обновить", "Refresh"), running: vm.isScanningApps, icon: .refresh, variant: .secondary) {
                     chosen.removeAll()
                     selectedApp = nil
                     Task { await vm.scanInstalledApps() }
