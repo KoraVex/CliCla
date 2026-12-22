@@ -112,6 +112,10 @@ public final class ActionExecutor: Sendable {
                 return "Safari открыт или кэш изменился. Повторите проверку."
             }
         }
+        if finding.path == NSHomeDirectory() + "/" + CacheCatalog.spotify,
+           CacheCatalog.spotifyHasDownloads(home: NSHomeDirectory()) {
+            return "В Spotify есть загрузки для работы без сети. Очистка может удалить и их."
+        }
         if finding.source == .aiEstimate {
             guard let node = DiskScanner().measurePath(finding.path),
                   LocalEvidence(node, context: finding.context).reproducible else {
@@ -120,7 +124,10 @@ public final class ActionExecutor: Sendable {
         }
         let openFiles = snapshot()
         guard !openFiles.openPaths.isEmpty else { return "Не удалось проверить открытые файлы." }
-        if !openFiles.processesUsing(prefix: finding.path).isEmpty {
+        // node_modules is also in use when a terminal or a dev server works anywhere in its project.
+        let scope = finding.category == ProjectArtifactsScanner.category
+            ? (finding.path as NSString).deletingLastPathComponent : finding.path
+        if !openFiles.processesUsing(prefix: scope).isEmpty {
             finding.risk = .review
             return "Закройте приложения, использующие объект, и повторите проверку."
         }

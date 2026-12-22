@@ -61,6 +61,10 @@ public enum DefaultRules {
         "Удаляйте только если есть актуальный бэкап в iCloud или на внешнем диске."
     ]
 
+    /// Whole folders that older versions offered. They also hold Local History and installed Dart tools,
+    /// so only their cache parts are offered now.
+    static let retiredPaths: Set<String> = ["Library/Caches/JetBrains", ".pub-cache"]
+
     /// Legacy exports contain a complete snapshot. Keep custom thresholds and text,
     /// but never silently add new automatic actions or weaken shipped protections.
     static func constrained(_ rules: [CleanupRule], cacheScan: Bool = false) -> [CleanupRule] {
@@ -69,7 +73,7 @@ public enum DefaultRules {
         var result: [CleanupRule] = []
         for rule in rules {
             let path = rule.relativePath
-            guard !path.isEmpty, !path.utf8.contains(0),
+            guard !path.isEmpty, !path.utf8.contains(0), !retiredPaths.contains(path),
                   !path.split(separator: "/", omittingEmptySubsequences: false).contains(where: {
                       $0.isEmpty || $0 == "." || $0 == ".."
                   }), seen.insert(path).inserted else { continue }
@@ -239,10 +243,9 @@ public enum DefaultRules {
             relativePath: "Library/Caches/uv",
             displayName: "Кэш Python uv",
             category: "Инструменты разработки",
-            risk: .safe,
+            risk: .review,
             explanation: "Кэш пакетов и wheel-файлов менеджера uv.",
-            consequence: "Перекачается при следующей установке зависимостей.",
-            preferDirectUnlink: true
+            consequence: "Пакеты скачаются снова. Инструменты, запущенные через uvx, могут остановиться."
         ),
         CleanupRule(
             id: "cache.bun",
@@ -271,16 +274,6 @@ public enum DefaultRules {
             risk: .safe,
             explanation: "Временные dyld-кэши симуляторов iOS.",
             consequence: "Пересоздадутся автоматически при следующем запуске симулятора.",
-            preferDirectUnlink: true
-        ),
-        CleanupRule(
-            id: "cache.jetbrains",
-            relativePath: "Library/Caches/JetBrains",
-            displayName: "Кэш IDE JetBrains",
-            category: "Инструменты разработки",
-            risk: .safe,
-            explanation: "Индексы и кэши IntelliJ / PyCharm / WebStorm.",
-            consequence: "IDE переиндексирует проекты при следующем открытии.",
             preferDirectUnlink: true
         ),
         CleanupRule(
@@ -433,10 +426,9 @@ public enum DefaultRules {
             relativePath: "Library/Caches/com.spotify.client",
             displayName: "Медиа-кэш Spotify",
             category: "Кэши приложений",
-            risk: .safe,
-            explanation: "Закэшированные треки и обложки Spotify.",
-            consequence: "Треки будут подгружаться потоково заново.",
-            preferDirectUnlink: true
+            risk: .review,
+            explanation: "Прослушанные треки и обложки Spotify. Если есть загрузки для работы без сети, папка защищена.",
+            consequence: "Треки будут подгружаться потоково заново."
         ),
         CleanupRule(
             id: "cache.vscode_cacheddata",
@@ -485,16 +477,6 @@ public enum DefaultRules {
             risk: .review,
             explanation: "Локальный кэш JAR-зависимостей Apache Maven.",
             consequence: "Зависимости скачаются повторно при следующей сборке Maven."
-        ),
-        CleanupRule(
-            id: "cache.pub_flutter",
-            relativePath: ".pub-cache",
-            displayName: "Кэш пакетов Dart / Flutter (.pub-cache)",
-            category: "Инструменты разработки",
-            risk: .safe,
-            explanation: "Скачанные пакеты pub.dev для Dart и Flutter.",
-            consequence: "Перекачаются командой `flutter pub get`.",
-            preferDirectUnlink: true
         ),
         CleanupRule(
             id: "cache.composer",

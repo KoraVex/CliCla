@@ -134,6 +134,18 @@ final class DiscoveryUITests: XCTestCase {
         let result = try await SimilarScan.run(folder, ignore: IgnoreListStore(filePath: folder.path + "/ignore.json"))
         XCTAssertEqual(result.groups.map { $0.items.map(\.url.lastPathComponent) }, [["photo.png", "photo-small.jpg"]])
         XCTAssertEqual(result.groups.first?.copies.map { ($0 as NSString).lastPathComponent }, ["photo-small.jpg"])
+
+        // Equal size: the earlier file is the original, not its later " 2" copy.
+        let photo = folder.appendingPathComponent("photo.png")
+        let data = try Data(contentsOf: photo)
+        for (name, mark, day) in [("photo.png", 1, 0.0), ("photo 2.png", 2, 1)] {
+            let file = folder.appendingPathComponent(name)
+            try (data + [UInt8(mark)]).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000 + day * 86_400)],
+                                                  ofItemAtPath: file.path)
+        }
+        let again = try await SimilarScan.run(folder, ignore: IgnoreListStore(filePath: folder.path + "/ignore.json"))
+        XCTAssertEqual(again.groups.first?.items.map(\.url.lastPathComponent), ["photo.png", "photo 2.png", "photo-small.jpg"])
     }
 
     /// One screen with another result is another file, even though almost every pixel is equal.

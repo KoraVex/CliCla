@@ -38,11 +38,15 @@ final class EnglishTextTests: XCTestCase {
         try make("metal/com.studio.game/com.apple.metal/32024", "libraries.data")
         try make("metal/com.studio.game/com.apple.metalfe/2BKINN56YLNXP", "a.pcm")
 
+        try make("Library/Caches/JetBrains/Rider2026.1/index")
+
+        let jetBrains = CacheCatalog.jetBrainsCaches(home: root)
+        XCTAssertEqual(jetBrains.count, 1)
         let network = CacheCatalog.networkCaches(home: root)
         let go = GoBuildCache.discover(home: root)
         let media = CacheCatalog.telegramMedia(home: root)
         XCTAssertEqual([network.count, go.count, media.count], [2, 1, 1])
-        assertEnglish(network + go + media)
+        assertEnglish(network + go + media + jetBrains)
         for running in [true, false] {
             let metal = MetalShaderCache.discover(root: root + "/metal", running: { _ in running }).map(\.0)
             XCTAssertEqual(metal.count, 2)
@@ -55,10 +59,10 @@ final class EnglishTextTests: XCTestCase {
         let core = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/CliClaCore")
         // Fragments joined to an application name (covered by the rule tests), a separator, and the inert exported script.
-        let skipped: Set<String> = [" · сеть", " · журналы", " · обновления", " · кэш графики", " · модули Metal",
+        let skipped: Set<String> = [" · сеть", " · загрузки расширений", " · журналы", " · обновления", " · кэш графики", " · модули Metal",
                                     "Codex · браузер · ", "Игры", "Медиатека iCloud", " и ",
                                     "# CliCla — только для просмотра. Скрипт ничего не удаляет."]
-        let minimum = ["Rules/DefaultRules.swift": 100, "Rules/CacheCatalog.swift": 30, "Rules/MetalShaderCache.swift": 4,
+        let minimum = ["Rules/DefaultRules.swift": 100, "Rules/CacheCatalog.swift": 80, "Rules/MetalShaderCache.swift": 4,
                        "Rules/GoBuildCache.swift": 3, "Rules/RulesEngine.swift": 12, "Executor/ActionExecutor.swift": 25,
                        "Executor/DirectUnlink.swift": 1, "Safety/SafetyGuard.swift": 10,
                        "Scanner/SystemMetricsCollector.swift": 18,

@@ -85,8 +85,107 @@ enum CacheCatalog {
         add("Library/Caches/GeoServices/Resources", "Карты · ресурсы",
             "Здесь могут быть данные для работы без сети.", risk: .personal,
             consequence: "Управляйте офлайн-картами в приложении Карты.")
+
+        func tool(_ path: String, _ name: String, _ explanation: String, risk: RiskLevel = .safe,
+                  _ consequence: String = "Скачается снова, когда понадобится. Нужен интернет.") {
+            items.append(CleanupRule(id: "tool." + path, relativePath: path, displayName: name,
+                category: "Инструменты разработки", risk: risk, explanation: explanation,
+                consequence: consequence, minBytes: 256 * 1024))
+        }
+        let packages = "Копии уже установленных пакетов. Проекты и настройки не затрагиваются."
+        tool(".cache/node/corepack", "Node.js · Corepack", packages)
+        tool(".yarn/berry/cache", "Yarn · пакеты", packages)
+        tool(".pub-cache/hosted", "Dart и Flutter · пакеты", packages)
+        tool(".cache/prisma", "Prisma · движки", packages)
+        tool(".hex/packages", "Elixir Hex · пакеты", packages)
+        tool(".cache/rebar3", "Erlang Rebar3 · пакеты", packages)
+        tool(".composer/cache", "PHP Composer · пакеты", packages)
+        tool(".bundle/cache", "Ruby Bundler · пакеты", packages)
+        tool(".opam/download-cache", "OCaml opam · загрузки", packages)
+        tool(".swiftpm/cache", "Swift · пакеты", packages)
+        tool(".nvm/.cache", "nvm · загрузки", "Архивы установленных версий Node.js. Сами версии остаются.")
+        tool(".pyenv/cache", "pyenv · загрузки", "Архивы установленных версий Python. Сами версии остаются.")
+        tool(".rbenv/cache", "rbenv · загрузки", "Архивы установленных версий Ruby. Сами версии остаются.")
+        tool(".cache/go-build", "Go · сборка", "Промежуточные файлы сборки. Код и модули остаются.",
+             "Следующая сборка займёт больше времени.")
+        tool(".android/build-cache", "Android · сборка", "Промежуточные файлы сборки. Код и модули остаются.",
+             "Следующая сборка займёт больше времени.")
+        tool("Library/Developer/Xcode/DocumentationCache", "Xcode · документация", "Загруженная справка для разработчиков.")
+        for app in ["Code", "Cursor"] {
+            tool("Library/Application Support/\(app)/CachedExtensionVSIXs", app + " · загрузки расширений",
+                 "Установочные файлы расширений. Установленные расширения остаются.")
+        }
+        tool(".cache/uv", "Python uv · пакеты", "Скачанные и собранные пакеты Python.", risk: .review,
+             "Пакеты скачаются снова. Инструменты, запущенные через uvx, могут остановиться.")
+        tool("go/pkg/mod", "Go · модули", "Скачанные зависимости проектов на Go.", risk: .review,
+             "Следующая сборка скачает их снова. Ваши правки внутри этой папки потеряются.")
+        tool(".gradle/wrapper/dists", "Gradle · версии", "Скачанные версии Gradle.", risk: .review)
+        tool(".cache/pre-commit", "pre-commit · окружения", "Инструменты, которые проверяют код перед коммитом.", risk: .review,
+             "Установятся заново при следующем коммите. Он займёт больше времени.")
+        tool(".pnpm-store", "pnpm · хранилище", "Общее хранилище пакетов. Проекты могут ссылаться на те же файлы.", risk: .review,
+             "Освободится меньше, чем показано, если пакеты используются в проектах.")
+        for root in [".conda", "anaconda3", "miniconda3", "miniforge3"] {
+            tool(root + "/pkgs", "Conda · пакеты", "Общее хранилище пакетов. Проекты могут ссылаться на те же файлы.", risk: .review,
+                 "Освободится меньше, чем показано, если пакеты используются в проектах.")
+        }
+        tool(".cache/bazel", "Bazel · сборка", "Промежуточные файлы сборки. Код и модули остаются.", risk: .review,
+             "Следующая сборка займёт больше времени.")
+        tool(".cache/firebase/emulators", "Firebase · эмуляторы", "Скачанные программы эмуляторов.", risk: .review)
+        tool(".ivy2/cache", "Ivy · пакеты", "Скачанные библиотеки Java и Scala.", risk: .review)
+        tool(".vagrant.d/boxes", "Vagrant · образы", "Скачанные образы виртуальных машин.", risk: .review,
+             "Образы придётся скачать снова. Собственный образ не восстановится.")
+        for system in ["watchOS", "tvOS", "visionOS"] {
+            tool("Library/Developer/Xcode/\(system) DeviceSupport", "Xcode · \(system)",
+                 "Файлы для отладки подключённых устройств.", risk: .review,
+                 "Xcode скопирует их снова при подключении устройства.")
+        }
+        add("Library/Containers/com.apple.mediaanalysisd/Data/Library/Caches/com.apple.mediaanalysisd/com.apple.e5rt.e5bundlecache",
+            "Анализ фото · E5RT", "Скомпилированные ресурсы локальных моделей. Не включает установленные модели.",
+            risk: .review, consequence: "Повторная компиляция может потребовать времени и энергии.")
+        for leaf in ["Media Cache Files", "Media Cache"] {
+            add("Library/Application Support/Adobe/Common/" + leaf, "Adobe · " + leaf,
+                "Рабочие копии видео и звука Premiere Pro и After Effects. Исходники остаются.", risk: .review,
+                consequence: "Закройте программы Adobe. Большие проекты откроются дольше.")
+        }
+        add("Library/iTunes/iPhone Software Updates", "iPhone · обновления", "Загруженные обновления iOS для установки через Mac.",
+            risk: .review, consequence: "Finder скачает обновление снова, если оно понадобится.")
+        add("Library/Application Support/com.apple.wallpaper/aerials/videos", "Видеообои macOS", "Загруженные видео для обоев и заставки.",
+            risk: .review, consequence: "Выбранные видео скачаются снова.")
         return items
     }()
+
+    /// JetBrains keeps Local History, the only undo for unsaved work, next to its indexes. Offer the indexes alone.
+    static func jetBrainsCaches(home: String) -> [CleanupRule] {
+        let root = "Library/Caches/JetBrains"
+        guard isDirectory(home + "/" + root),
+              let products = try? FileManager.default.contentsOfDirectory(atPath: home + "/" + root) else { return [] }
+        return products.sorted().flatMap { product in
+            ["caches", "index", "compile-server", "jcef_cache"].compactMap { leaf in
+                let path = "\(root)/\(product)/\(leaf)"
+                guard isDirectory(home + "/" + path) else { return nil }
+                return CleanupRule(id: "jetbrains." + path, relativePath: path, displayName: "\(product) · \(leaf)",
+                    category: "Инструменты разработки", risk: .safe,
+                    explanation: "Индексы и кэши IDE JetBrains. История правок и настройки остаются.",
+                    consequence: "IDE переиндексирует проекты при следующем открытии.")
+            }
+        }
+    }
+
+    static let spotify = "Library/Caches/com.spotify.client"
+
+    /// Clearing the cache can take tracks saved for offline listening with it.
+    /// The index file exists even without downloads, so only a filled one counts.
+    static func spotifyHasDownloads(home: String) -> Bool {
+        var st = stat()
+        return stat(home + "/Library/Application Support/Spotify/PersistentCache/Storage/offline.bnk", &st) == 0 && st.st_size > 1024
+    }
+
+    /// A dotfiles setup can link `~/.gradle` elsewhere. The rule describes the folder at its own place, not behind a link.
+    static func isAtItsPlace(_ relative: String, home: String) -> Bool {
+        guard let base = realpath(home, nil), let full = realpath(home + "/" + relative, nil) else { return false }
+        defer { free(base); free(full) }
+        return (String(cString: base) + "/" + relative).lowercased() == String(cString: full).lowercased()
+    }
 
     static func telegramMedia(home: String) -> [CleanupRule] {
         let root = "Library/Group Containers/6N38VWS5BX.ru.keepcoder.Telegram/appstore"

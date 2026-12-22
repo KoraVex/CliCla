@@ -170,7 +170,7 @@ struct LargeFilesView: View {
                                                 NeoTag(text: "iCloud", color: NeoTheme.teal)
                                             }
                                             if rec.ageDays >= 90 {
-                                                NeoTag(text: t("НЕ МЕНЯЛСЯ \(rec.ageDays) ДН.", "UNCHANGED \(rec.ageDays)D"), color: NeoTheme.amber)
+                                                NeoTag(text: t("НЕ ОТКРЫВАЛИ \(rec.ageDays) ДН.", "NOT OPENED \(rec.ageDays)D"), color: NeoTheme.amber)
                                             }
                                         }
                                         Text(rec.path)

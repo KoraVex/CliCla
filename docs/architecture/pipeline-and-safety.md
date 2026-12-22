@@ -9,7 +9,7 @@ SwiftUI App (`CliClaApp`) / CLI (`clicla`)
 1. DiskScanner           (getattrlistbulk + hardlink dedup + 3 APFS metrics + SQLite cache)
         │
         ▼
-2. ContextEnricher       (proc_pidinfo open FDs [current UID], .git dirty/unpushed, InstalledAppsGraph)
+2. ContextEnricher       (proc_pidinfo open FDs, working folders and running programs [current UID], .git dirty/unpushed, InstalledAppsGraph)
         │
         ▼
 3. RulesEngine           (Deterministic JSON rules + BundleID/pkgutil/brew/PATH leftover graph)

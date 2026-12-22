@@ -59,6 +59,22 @@ public final class ContextEnricher: Sendable {
                 }
             }
 
+            // A shell standing in a project, or a program started from it, holds no file descriptor there.
+            // Our own working folder says nothing about the user's work.
+            if pid != getpid() {
+                var folders = proc_vnodepathinfo()
+                if proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &folders, Int32(MemoryLayout<proc_vnodepathinfo>.size)) > 0 {
+                    let folder = withUnsafePointer(to: folders.pvi_cdir.vip_path) { ptr in
+                        ptr.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+                    }
+                    if folder.count > 1 && !folder.hasPrefix("/System/") { results.append((folder, procName)) }
+                }
+                var program = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+                if proc_pidpath(pid, &program, UInt32(program.count)) > 0,
+                   let path = program.withUnsafeBufferPointer({ String(validatingCString: $0.baseAddress!) }),
+                   !path.hasPrefix("/System/") { results.append((path, procName)) }
+            }
+
             let fdBufSize = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
             if fdBufSize <= 0 { continue }
 

@@ -44,18 +44,17 @@ public struct ProjectArtifactRecord: Identifiable, Codable, Sendable, Hashable {
     }
 }
 
-/// Discovers regenerable developer build folders (`node_modules`, Rust `target`, Python `.venv`/`venv`,
-/// Swift `.build`, `Pods`, `.next`, `.turbo`) inside user project directories, checking project inactivity
+/// Discovers regenerable developer build folders (`node_modules`, Rust `target`, Python `.venv`,
+/// Swift `.build`, Flutter `build`, `Pods`, `.next` and the like) inside user project directories, checking project inactivity
 /// and live open file descriptors so active dev servers / IDEs are never disrupted.
 public final class ProjectArtifactsScanner: Sendable {
+    public static let category = "Сборочные артефакты проектов"
+
     public static let defaultRoots: [String] = [
-        "~/Developer",
-        "~/Projects",
-        "~/Code",
-        "~/Work",
-        "~/Desktop",
-        "~/Documents"
-    ]
+        "Developer", "Projects", "Code", "Work", "Desktop", "Documents", "dev", "src", "repos", "git",
+        "GitHub", "Sites", "workspace", "workspaces", "coding", "programming", "go/src",
+        "AndroidStudioProjects", "IdeaProjects", "PycharmProjects", "WebstormProjects", "StudioProjects"
+    ].map { "~/" + $0 }
 
     private struct ArtifactSignature: Sendable {
         let folderName: String
@@ -72,7 +71,18 @@ public final class ProjectArtifactsScanner: Sendable {
         ArtifactSignature(folderName: ".venv", ecosystem: "Python", requiredSiblingMarkers: ["pyproject.toml", "requirements.txt", "setup.py", "Pipfile"]),
         ArtifactSignature(folderName: "venv", ecosystem: "Python", requiredSiblingMarkers: ["pyproject.toml", "requirements.txt", "setup.py", "Pipfile"]),
         ArtifactSignature(folderName: ".build", ecosystem: "SwiftPM", requiredSiblingMarkers: ["Package.swift"]),
-        ArtifactSignature(folderName: "Pods", ecosystem: "CocoaPods", requiredSiblingMarkers: ["Podfile"])
+        ArtifactSignature(folderName: "Pods", ecosystem: "CocoaPods", requiredSiblingMarkers: ["Podfile"]),
+        ArtifactSignature(folderName: ".svelte-kit", ecosystem: "SvelteKit", requiredSiblingMarkers: ["package.json"]),
+        ArtifactSignature(folderName: ".angular", ecosystem: "Angular", requiredSiblingMarkers: ["angular.json"]),
+        ArtifactSignature(folderName: ".parcel-cache", ecosystem: "Parcel", requiredSiblingMarkers: ["package.json"]),
+        ArtifactSignature(folderName: ".astro", ecosystem: "Astro", requiredSiblingMarkers: ["package.json"]),
+        ArtifactSignature(folderName: ".output", ecosystem: "Nuxt / Nitro", requiredSiblingMarkers: ["nuxt.config.ts", "nuxt.config.js", "nitro.config.ts"]),
+        ArtifactSignature(folderName: ".dart_tool", ecosystem: "Dart / Flutter", requiredSiblingMarkers: ["pubspec.yaml"]),
+        ArtifactSignature(folderName: "build", ecosystem: "Flutter", requiredSiblingMarkers: ["pubspec.yaml"]),
+        ArtifactSignature(folderName: ".gradle", ecosystem: "Gradle", requiredSiblingMarkers: ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]),
+        ArtifactSignature(folderName: ".tox", ecosystem: "Python", requiredSiblingMarkers: ["tox.ini", "pyproject.toml", "setup.cfg"]),
+        ArtifactSignature(folderName: ".mypy_cache", ecosystem: "Python", requiredSiblingMarkers: ["pyproject.toml", "mypy.ini", "setup.cfg", "requirements.txt"]),
+        ArtifactSignature(folderName: ".ruff_cache", ecosystem: "Python", requiredSiblingMarkers: ["pyproject.toml", "ruff.toml", "requirements.txt"])
     ]
 
     private static let signatureByName: [String: ArtifactSignature] = Dictionary(
@@ -80,7 +90,8 @@ public final class ProjectArtifactsScanner: Sendable {
     )
 
     private static let skipDescentNames: Set<String> = [
-        ".git", "Library", ".Trash", "node_modules", "target", ".venv", "venv", ".build", "Pods", ".next", ".turbo", ".nuxt"
+        ".git", "Library", ".Trash", "node_modules", "target", ".venv", "venv", ".build", "Pods", ".next", ".turbo", ".nuxt",
+        ".svelte-kit", ".angular", ".parcel-cache", ".astro", ".output", ".dart_tool", ".gradle", ".tox", ".mypy_cache", ".ruff_cache"
     ]
 
     public init() {}
@@ -93,11 +104,10 @@ public final class ProjectArtifactsScanner: Sendable {
         maxDepth: Int = 12
     ) -> [ProjectArtifactRecord] {
         let fm = FileManager.default
-        let expandedRoots = Array(Set(
-            roots
-                .map { ($0 as NSString).expandingTildeInPath }
-                .filter { fm.fileExists(atPath: $0) }
-        ))
+        // `Code` and `code` are one folder on a case-insensitive disk, and a root can sit inside another.
+        var seenFolders = Set<String>()
+        func firstVisit(_ st: stat) -> Bool { seenFolders.insert("\(st.st_dev):\(st.st_ino)").inserted }
+        let expandedRoots = roots.map { ($0 as NSString).expandingTildeInPath }.filter { fm.fileExists(atPath: $0) }
 
         struct Candidate: Sendable {
             let projectPath: String
@@ -107,12 +117,12 @@ public final class ProjectArtifactsScanner: Sendable {
         }
 
         var candidates: [Candidate] = []
-        var visitedDirs = Set<String>()
 
         for root in expandedRoots {
             var stack: [(String, Int)] = [(root, 0)]
             while let (dirPath, depth) = stack.popLast() {
-                guard visitedDirs.insert(dirPath).inserted else { continue }
+                var folder = stat()
+                guard stat(dirPath, &folder) == 0, firstVisit(folder) else { continue }
                 guard let entries = autoreleasepool(invoking: { try? fm.contentsOfDirectory(atPath: dirPath) }) else { continue }
                 let entrySet = Set(entries)
 
@@ -128,13 +138,21 @@ public final class ProjectArtifactsScanner: Sendable {
                                 file.st_mode & S_IFMT == S_IFREG
                         }
                         let hasMarker = sig.requiredSiblingMarkers.contains(where: regular)
+                        // `build` is a common name: without a Flutter project next to it, it is an ordinary folder.
+                        if !hasMarker && name == "build" {
+                            if depth < maxDepth { stack.append((childPath, depth + 1)) }
+                            continue
+                        }
                         if hasMarker {
                             let locks: [String]
                             switch name {
-                            case ".venv", "venv": locks = ["uv.lock", "poetry.lock", "Pipfile.lock"]
+                            case ".venv", "venv", ".tox": locks = ["uv.lock", "poetry.lock", "Pipfile.lock"]
                             case "target": locks = ["Cargo.lock"]
                             case ".build": locks = ["Package.resolved"]
                             case "Pods": locks = ["Podfile.lock"]
+                            case ".dart_tool", "build": locks = ["pubspec.lock"]
+                            // Caches of tools: nothing is downloaded again.
+                            case ".gradle", ".mypy_cache", ".ruff_cache": locks = sig.requiredSiblingMarkers
                             default: locks = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"]
                             }
                             candidates.append(Candidate(projectPath: dirPath, artifactPath: childPath,
@@ -200,7 +218,7 @@ public final class ProjectArtifactsScanner: Sendable {
         return Finding(
             path: record.artifactPath,
             displayName: "\(record.projectName)/\(record.artifactName) (\(record.ecosystem))",
-            category: "Сборочные артефакты проектов",
+            category: Self.category,
             estimatedBytes: record.allocatedBytes,
             risk: risk,
             source: .deterministicRule,
@@ -213,28 +231,26 @@ public final class ProjectArtifactsScanner: Sendable {
         ).matchingSnapshot(record.scannedIdentity)
     }
 
-    private func projectLastActivityDate(projectPath: String, fallback: Date) -> Date {
-        let fm = FileManager.default
-        var newest = fallback
-        let probeNames = [".git/index", ".git/HEAD", "package.json", "Cargo.toml", "Package.swift", "pyproject.toml"]
-        for rel in probeNames {
-            let p = (projectPath as NSString).appendingPathComponent(rel)
-            var st = stat()
-            if lstat(p, &st) == 0 {
-                let d = Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))
-                if d > newest { newest = d }
+    /// Newest change anywhere in the project, build folders aside. An edit deep in the tree counts too.
+    /// A project too large to walk is treated as active, so it is never called inactive by mistake.
+    func projectLastActivityDate(projectPath: String, fallback: Date, limit: Int = 20_000) -> Date {
+        var newest = Int(fallback.timeIntervalSince1970)
+        var st = stat()
+        for name in ["index", "HEAD"] where lstat(projectPath + "/.git/" + name, &st) == 0 {
+            newest = max(newest, st.st_mtimespec.tv_sec)
+        }
+        var stack = [projectPath]
+        var seen = 0
+        while let folder = stack.popLast() {
+            let names = autoreleasepool { (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] }
+            for name in names where name != ".DS_Store" && !Self.skipDescentNames.contains(name) {
+                seen += 1
+                guard seen <= limit else { return Date() }
+                let path = folder + "/" + name
+                guard lstat(path, &st) == 0 else { continue }
+                if st.st_mode & S_IFMT == S_IFDIR { stack.append(path) } else { newest = max(newest, st.st_mtimespec.tv_sec) }
             }
         }
-        if let entries = try? fm.contentsOfDirectory(atPath: projectPath) {
-            for name in entries.prefix(30) where !Self.skipDescentNames.contains(name) {
-                let p = (projectPath as NSString).appendingPathComponent(name)
-                var st = stat()
-                if lstat(p, &st) == 0 {
-                    let d = Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))
-                    if d > newest { newest = d }
-                }
-            }
-        }
-        return newest
+        return Date(timeIntervalSince1970: TimeInterval(newest))
     }
 }

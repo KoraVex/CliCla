@@ -67,6 +67,8 @@ public struct DiskMetrics: Codable, Sendable, Equatable {
     public let purgeableBytes: Int64
     public let localSnapshots: [String]
     public let hasCloneEstimateCaveat: Bool
+    /// Apple Intelligence models; nil when none are installed or macOS does not tell.
+    public let appleModelsBytes: Int64?
 
     public init(
         totalBytes: Int64,
@@ -75,7 +77,8 @@ public struct DiskMetrics: Codable, Sendable, Equatable {
         importantAvailableBytes: Int64,
         purgeableBytes: Int64,
         localSnapshots: [String],
-        hasCloneEstimateCaveat: Bool = false
+        hasCloneEstimateCaveat: Bool = false,
+        appleModelsBytes: Int64? = nil
     ) {
         self.totalBytes = totalBytes
         self.physicallyUsedBytes = physicallyUsedBytes
@@ -84,6 +87,7 @@ public struct DiskMetrics: Codable, Sendable, Equatable {
         self.purgeableBytes = purgeableBytes
         self.localSnapshots = localSnapshots
         self.hasCloneEstimateCaveat = hasCloneEstimateCaveat
+        self.appleModelsBytes = appleModelsBytes
     }
 }
 

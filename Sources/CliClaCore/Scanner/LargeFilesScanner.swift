@@ -193,7 +193,7 @@ public final class LargeFilesScanner: Sendable {
             estimatedBytes: record.allocatedBytes,
             risk: .review,
             source: .deterministicRule,
-            explanation: "Крупный файл (\(record.category.rawValue)), не изменялся \(record.ageDays) дн.",
+            explanation: "Крупный файл (\(record.category.rawValue)), не открывали \(record.ageDays) дн.",
             consequence: "Будет перенесён в Корзину (можно восстановить).",
             action: .moveToTrash,
             isSelected: false
@@ -272,7 +272,7 @@ public final class LargeFilesScanner: Sendable {
                     if !name.isEmpty {
                         let fullPath = (currentDir as NSString).appendingPathComponent(name)
                         if objType == UInt32(VDIR.rawValue) {
-                            if depth < maxDepth && !shouldSkipDirectory(name: name) {
+                            if depth < maxDepth && !shouldSkipDirectory(name: name) && !ModelStore.holdsBlobs(fullPath) {
                                 stack.append((fullPath, depth + 1))
                             }
                         } else if objType == UInt32(VREG.rawValue), allocSize >= minBytes {

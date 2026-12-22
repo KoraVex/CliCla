@@ -57,7 +57,8 @@ public final class RulesEngine: Sendable {
         let paths = Set(rules.map(\.relativePath))
         let media = CacheCatalog.telegramMedia(home: home)
         let protectedPaths = Set(media.map(\.relativePath))
-        let discovered = (CacheCatalog.networkCaches(home: home) + GoBuildCache.discover(home: home)).filter { rule in
+        let discovered = (CacheCatalog.networkCaches(home: home) + CacheCatalog.jetBrainsCaches(home: home)
+            + GoBuildCache.discover(home: home)).filter { rule in
             !paths.contains(rule.relativePath) && !paths.contains(where: {
                 rule.relativePath.hasPrefix($0 + "/") || $0.hasPrefix(rule.relativePath + "/")
             })
@@ -66,6 +67,7 @@ public final class RulesEngine: Sendable {
             .filter { !protectedPaths.contains($0.relativePath) } + discovered
         let reserved = rules.filter { $0.risk == .personal }.map { $0.relativePath.lowercased() }
         var targets = immutableRules.compactMap { rule -> (CleanupRule, String)? in
+            guard CacheCatalog.isAtItsPlace(rule.relativePath, home: home) else { return nil }
             return (rule, (home as NSString).appendingPathComponent(rule.relativePath))
         }
         if (includeCompiler || cachesOnly), home == NSHomeDirectory(), let compiler = CacheCatalog.compilerCache() { targets.append(compiler) }
@@ -94,7 +96,8 @@ public final class RulesEngine: Sendable {
             }
             let busyBrowser = rule.relativePath == CacheCatalog.safari &&
                 (!ctx.openByProcesses.isEmpty || !CacheCatalog.browserReady(node.path))
-            let protected = busyBrowser || overlapsProtection || node.containsPrivateState || node.containsRepository || node.inaccessibleCount > 0
+            let offlineMusic = rule.relativePath == CacheCatalog.spotify && CacheCatalog.spotifyHasDownloads(home: home)
+            let protected = busyBrowser || offlineMusic || overlapsProtection || node.containsPrivateState || node.containsRepository || node.inaccessibleCount > 0
             let risk: RiskLevel = protected ? .personal :
                 (openFiles.openPaths.isEmpty ? max(rule.risk, .review) : rule.risk)
             let action: ActionKind = rule.preferDirectUnlink && !cachesOnly && !leaves.contains(rule.relativePath) ? .directUnlink : .moveToTrash
@@ -111,7 +114,8 @@ public final class RulesEngine: Sendable {
                     consequence: rule.consequence,
                     action: action,
                     context: ctx,
-                    warnings: busyBrowser ? ["Safari запущен или формат кэша не подтверждён. Закройте браузер и повторите проверку."] : protected ? ["Найдены признаки личных данных, репозитория или неполного обхода."] : [],
+                    warnings: busyBrowser ? ["Safari запущен или формат кэша не подтверждён. Закройте браузер и повторите проверку."] :
+                        offlineMusic ? ["В Spotify есть загрузки для работы без сети. Очистка может удалить и их."] : protected ? ["Найдены признаки личных данных, репозитория или неполного обхода."] : [],
                     isSelected: risk == .safe
                 ).matchingSnapshot(node.scannedIdentity)
             )
@@ -212,6 +216,7 @@ public final class RulesEngine: Sendable {
             let unknownOwner = node.path.hasPrefix(appSupportPrefix)
                 && !appsGraph.isLikelyInstalled(folderName: node.name)
             let sensitive = node.containsPrivateState || node.containsRepository || node.inaccessibleCount > 0
+                || DefaultRules.retiredPaths.contains { node.path == home + "/" + $0 }
             if node.isDirectory && ((unknownOwner && node.allocatedBytes >= 5 * 1024 * 1024)
                 || (sensitive && node.allocatedBytes >= grayZoneThresholdBytes)) {
                 let reason = sensitive

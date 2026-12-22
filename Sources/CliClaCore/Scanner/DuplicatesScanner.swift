@@ -131,6 +131,7 @@ public final class DuplicatesScanner: Sendable {
                     guard lstat(fullPath, &st) == 0, st.st_dev == rootStat.st_dev, st.st_flags & UInt32(SF_DATALESS) == 0 else { continue }
                     let mode = st.st_mode & S_IFMT
                     if mode == S_IFDIR {
+                        guard !ModelStore.holdsBlobs(fullPath) else { continue }
                         let excluded = shouldSkip(name: name)
                         if depth < maxDepth && (extended || !excluded) {
                             let personalRoot = !extended || depth == 0 && Self.defaultRoots.contains("~/" + name)

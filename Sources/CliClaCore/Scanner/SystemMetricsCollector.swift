@@ -40,7 +40,8 @@ public struct SystemMetricsCollector: Sendable {
             importantAvailableBytes: importantAvailable,
             purgeableBytes: purgeable,
             localSnapshots: snapshots,
-            hasCloneEstimateCaveat: true
+            hasCloneEstimateCaveat: true,
+            appleModelsBytes: AppleModels.installedBytes()
         )
     }
 

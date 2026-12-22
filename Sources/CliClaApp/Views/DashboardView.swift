@@ -158,6 +158,15 @@ struct DashboardView: View {
                     Spacer()
                     Text(ByteFormat.string(metrics.purgeableBytes))
                 }.font(NeoTheme.body())
+                if let models = metrics.appleModelsBytes {
+                    HStack {
+                        Text(t("Модели Apple Intelligence", "Apple Intelligence models"))
+                        Spacer()
+                        Text(ByteFormat.string(models))
+                    }.font(NeoTheme.body())
+                        .help(t("Эти файлы скачала macOS. CliCla их только показывает и не удаляет.",
+                                "macOS downloaded these files. CliCla only shows them and never removes them."))
+                }
             } else {
                 Button { vm.selectedSection = .spaceLens } label: {
                     Label(t("Карта папок", "Folder map"), systemImage: "arrow.up.right")

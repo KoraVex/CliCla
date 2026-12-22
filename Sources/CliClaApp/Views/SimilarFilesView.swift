@@ -191,7 +191,9 @@ struct SimilarFilesView: View {
     }
 
     private func keepBadge(_ group: SimilarScan.Group) -> some View {
-        Text(group.kind == .text ? t("Новее", "Newer") : t("Крупнее", "Largest")).font(NeoTheme.label(11)).foregroundStyle(.black)
+        let first = group.items[0]
+        let largest = group.items.dropFirst().allSatisfy { ($0.pixels, $0.bytes) < (first.pixels, first.bytes) }
+        return Text(group.kind == .text ? t("Новее", "Newer") : largest ? t("Крупнее", "Largest") : t("Оставить", "Keep")).font(NeoTheme.label(11)).foregroundStyle(.black)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(NeoTheme.mint).overlay(Rectangle().strokeBorder(.black, lineWidth: 1.5))
     }

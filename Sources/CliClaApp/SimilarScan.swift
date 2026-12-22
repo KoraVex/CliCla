@@ -666,12 +666,14 @@ enum SimilarScan {
         return all < 4 || common * 2 >= all
     }
 
-    /// Photos: more pixels, then the larger file. Text: the latest version.
+    /// Photos: more pixels, then the larger file, then the original rather than its "… 2" copy. Text: the latest version.
     static func better(_ a: Item, _ b: Item) -> Bool {
         if a.kind != b.kind { return a.kind == .photo }
         if a.kind == .photo {
             if a.pixels != b.pixels { return a.pixels > b.pixels }
             if a.bytes != b.bytes { return a.bytes > b.bytes }
+            if a.modified != b.modified { return a.modified < b.modified }
+            if a.url.path.count != b.url.path.count { return a.url.path.count < b.url.path.count }
         }
         if a.modified != b.modified { return a.modified > b.modified }
         return a.url.path < b.url.path
