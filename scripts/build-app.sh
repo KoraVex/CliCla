@@ -5,7 +5,8 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
-ARCH="${CLICLA_ARCH:-$(uname -m)}"
+# Apple silicon only. A Rosetta terminal reports x86_64, so the processor is not detected here.
+ARCH="arm64"
 # Runnable build products stay outside LaunchServices-indexed project folders.
 STAGE=""
 cleanup() {

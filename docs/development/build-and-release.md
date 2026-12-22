@@ -3,7 +3,7 @@
 ## Локальная разработка и тесты
 ```bash
 # Проверка синтаксиса всех shell-скриптов
-bash -n update.sh scripts/build-app.sh scripts/build-dmg.sh scripts/sign-and-notarize.sh scripts/install-app.sh scripts/generate-release-signing-key.sh
+bash -n update.sh scripts/build-app.sh scripts/build-dmg.sh scripts/sign-and-notarize.sh scripts/install-app.sh scripts/generate-release-signing-key.sh scripts/test-install.sh
 
 # Запуск unit и контрактных тестов (работают только в /tmp, не трогают живые данные)
 swift test
@@ -35,8 +35,18 @@ swift run clicla payload-preview
 ./scripts/build-dmg.sh
 ```
 
-## Прямая дистрибуция (Developer ID + Notarization)
-CliCla распространяется напрямую через DMG вне Mac App Store для легитимного доступа к диску (Full Disk Access) без ограничений App Sandbox.
+## Платформа
+Поддерживается только Apple silicon и macOS 14 или новее. `build-app.sh` всегда собирает `arm64`, `install-app.sh` отказывается работать на Intel, каталог Homebrew требует `arch: :arm64`.
+
+## Как распространяется сейчас
+Подписки Apple Developer нет, поэтому выпуски подписаны ad hoc и не нотаризованы.
+- Загрузка браузером и Homebrew ставят метку карантина: первый запуск разрешают в «Конфиденциальность и безопасность».
+- `install-app.sh` скачивает через `curl`, который метку не ставит. Скрипт ничего не снимает и не меняет настройки защиты.
+- Подпись ad hoc меняется с каждой сборкой, поэтому после обновления macOS может заново запросить полный доступ к диску.
+
+Проверка установщика: `bash scripts/test-install.sh`. Настоящая установка без замены рабочей копии: `CLICLA_INSTALL_DIR=<временная папка> CLICLA_NO_LAUNCH=1 bash scripts/install-app.sh`.
+
+## Когда появится подписка: Developer ID и нотаризация
 
 1. Разовая настройка учётных данных `notarytool`:
    ```bash
@@ -54,5 +64,5 @@ CliCla распространяется напрямую через DMG вне M
 
 ## CI/CD и публикация на GitHub
 - `.github/workflows/ci.yml` — проверяет `bash -n`, лимиты `project-docs`, `swift test` и release-сборку на `macos-15`.
-- `.github/workflows/release.yml` — при теге `v*` проверяет наличие `## [X.Y.Z]` в `CHANGELOG.md`, собирает `CliCla.zip`, `.sha256`, подписывает `.sig` (при наличии `RELEASE_SIGNING_PRIVATE_KEY`) и публикует релиз вместе с однокомандным установщиком `scripts/install-app.sh`.
-- Homebrew Cask tap: `KoraVex/homebrew-tap` (`brew install --cask KoraVex/tap/clicla`).
+- `.github/workflows/release.yml` — при теге `v*` проверяет наличие `## [X.Y.Z]` в `CHANGELOG.md`, собирает ZIP и DMG с `.sha256`, подписывает ZIP `.sig` (при наличии `RELEASE_SIGNING_PRIVATE_KEY`) и публикует релиз с текстом из `CHANGELOG.md` и установщиком `scripts/install-app.sh`.
+- Homebrew Cask tap: `KoraVex/homebrew-tap` (`brew install --cask KoraVex/tap/clicla`). После выпуска вручную обновите в нём `version` и `sha256`.

@@ -31,6 +31,9 @@ jobs:
       - name: Prevent local downgrades
         run: bash scripts/test-update-version.sh
 
+      - name: Installer refuses unsuitable Macs
+        run: bash scripts/test-install.sh
+
       - name: Run Swift unit & contract tests
         run: swift test
 

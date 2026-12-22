@@ -115,25 +115,36 @@
       </div>
       <nav>
         <a href="#pipeline">Architecture</a>
-        <a href="#compare">Compare</a>
+        <a href="#install">Install</a>
         <a href="#cli">CLI</a>
         <a href="https://github.com/KoraVex/CliCla">GitHub</a>
       </nav>
     </header>
 
     <div class="hero">
-      <div class="pill">Native Swift 6 • 2.1 MB DMG • macOS 14+</div>
-      <h1>Reclaim the <span>50 GB</span> classic Mac cleaners leave behind.</h1>
+      <div class="pill">Native Swift 6 • Under 2 MB download • macOS 14+ • Apple silicon</div>
+      <h1>See what fills your Mac. <span>Remove it safely.</span></h1>
       <p class="subtitle">
-        Purge and CleanMyMac hide modern dev &amp; AI bloat under “Left Alone”.
-        CliCla combines a deterministic POSIX scanner with a privacy-first AI triage for the gray zone.
+        CliCla finds caches, AI models, build folders, duplicates and similar photos.
+        It combines a deterministic POSIX scanner with a privacy-first AI triage for the gray zone.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/KoraVex/CliCla/releases/latest">Download CliCla v1.8.0</a>
+        <a class="btn btn-primary" href="https://github.com/KoraVex/CliCla/releases/latest">Download CliCla</a>
         <a class="btn btn-secondary" href="#pipeline">Explore 6-Stage Pipeline</a>
       </div>
-      <div class="meta-line">Zero Electron • Zero external packages • Dry-Run enabled by default</div>
+      <div class="meta-line">Zero Electron • Zero external packages • Nothing is removed without your confirmation</div>
     </div>
+
+    <section id="install">
+      <h2>Install</h2>
+      <p class="section-sub">Needs a Mac with Apple silicon (M1 or later) and macOS 14 or later. Intel Macs are not supported.</p>
+      <pre><code># One command, no Homebrew needed
+$ curl -fsSL https://github.com/KoraVex/CliCla/releases/latest/download/install-app.sh | bash
+
+# Homebrew
+$ brew install --cask KoraVex/tap/clicla</code></pre>
+      <p class="section-sub" style="margin-top: 20px;">You can also <a href="https://github.com/KoraVex/CliCla/releases/latest" style="color: inherit;">download it by hand</a>. CliCla is not notarized by Apple yet, so after a manual or Homebrew install open System Settings → Privacy &amp; Security and choose Open Anyway once.</p>
+    </section>
 
     <section id="pipeline">
       <h2>Engineered for macOS internals, not marketing screenshots</h2>
@@ -175,41 +186,35 @@
     </section>
 
     <section id="compare">
-      <h2>Why CliCla finds gigabytes others miss</h2>
-      <p class="section-sub">Real-world comparison on a developer Mac with AI agents, Xcode, and toolchains.</p>
+      <h2>What you get</h2>
+      <p class="section-sub">For a Mac with AI agents, Xcode and developer tools.</p>
       <table>
         <thead>
           <tr>
             <th>Capability</th>
             <th>CliCla</th>
-            <th>Classic Cleaners (Purge / CleanMyMac)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>Detects Claude VM bundles, Playwright, Codex, Arduino staging, Actions Runner</td>
             <td class="yes">Yes (Rules + AI Gray Zone)</td>
-            <td class="no">Hidden under “Left Alone”</td>
           </tr>
           <tr>
             <td>Protects dirty <code>.git</code> repos &amp; open process files</td>
             <td class="yes">Yes (<code>proc_pidinfo</code> + Git check)</td>
-            <td class="no">No</td>
           </tr>
           <tr>
             <td>Byte-exact PII sanitizer &amp; Payload Inspector</td>
             <td class="yes">Yes (local Ollama or BYOK)</td>
-            <td class="no">N/A</td>
           </tr>
           <tr>
             <td>Background Menu Bar monitor without FSEvents CPU storm</td>
             <td class="yes">Yes (<code>statfs</code>-delta polling)</td>
-            <td class="no">Heavy background daemons</td>
           </tr>
           <tr>
             <td>App size &amp; dependencies</td>
-            <td class="yes">~2.1 MB native Swift 6</td>
-            <td class="no">80–300 MB</td>
+            <td class="yes">Under 2 MB to download, no dependencies</td>
           </tr>
         </tbody>
       </table>
@@ -217,8 +222,8 @@
 
     <section id="cli">
       <h2>Built for power users too: <code>clicla</code> CLI</h2>
-      <p class="section-sub">Every core capability is scriptable, auditable, and Dry-Run safe.</p>
-      <pre><code>$ brew install --cask KoraVex/tap/clicla
+      <p class="section-sub">Available from the source code. These commands only report and never remove anything.</p>
+      <pre><code>$ git clone https://github.com/KoraVex/CliCla.git &amp;&amp; cd CliCla &amp;&amp; alias clicla="swift run clicla"
 $ clicla scan               # Read-only audit + 3 honest APFS metrics
 $ clicla large 100          # Large &amp; old files (100% local)
 $ clicla duplicates         # 3-stage SHA-256 exact duplicates
@@ -229,7 +234,7 @@ $ clicla doctor             # Environment, FDA, cache &amp; version diagnostics<
     </section>
 
     <footer>
-      CliCla v1.8.0 • Built natively in Swift 6 &amp; SwiftUI for macOS 14+ • <a href="https://github.com/KoraVex/CliCla" style="color: inherit;">github.com/KoraVex/CliCla</a>
+      CliCla • Built natively in Swift 6 &amp; SwiftUI for macOS 14+ on Apple silicon • <a href="https://github.com/KoraVex/CliCla" style="color: inherit;">github.com/KoraVex/CliCla</a>
     </footer>
   </div>
 </body>

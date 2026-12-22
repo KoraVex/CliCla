@@ -1,6 +1,6 @@
 #!/bin/bash
 # ==============================================================================
-# update.sh - Native Atomic Updater for CliCla (Pure Bash, VPNGuard-style)
+# update.sh - Native Atomic Updater for CliCla (Pure Bash)
 # ==============================================================================
 set -euo pipefail
 

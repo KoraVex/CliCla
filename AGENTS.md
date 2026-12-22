@@ -22,7 +22,7 @@
 
 ## 3. Обязательные команды проверки перед коммитом
 ```bash
-bash -n update.sh scripts/build-app.sh scripts/build-dmg.sh scripts/sign-and-notarize.sh scripts/install-app.sh scripts/generate-release-signing-key.sh
+bash -n update.sh scripts/build-app.sh scripts/build-dmg.sh scripts/sign-and-notarize.sh scripts/install-app.sh scripts/generate-release-signing-key.sh scripts/test-install.sh
 swift test
 swift build -c release --product CliClaApp
 ./update.sh --check --no-pull

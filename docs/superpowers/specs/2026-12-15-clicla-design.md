@@ -1,7 +1,7 @@
 # CliCla — Design Specification (v0.9 / v1.0)
 
 **Date:** 2026-12-15  
-**Platform:** macOS 14+ (Apple Silicon & Intel), Swift 6 + SwiftUI  
+**Platform:** macOS 14+ (Apple silicon only), Swift 6 + SwiftUI  
 **Distribution:** Direct Distribution (Developer ID + Notarization + Full Disk Access)  
 **Target:** Commercial & power-user AI-native macOS disk cleaner focused on modern dev & AI ecosystems.
 

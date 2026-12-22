@@ -21,7 +21,7 @@ public enum LocalRepoUpdateOutcome: Sendable, Equatable {
     case failed(String)
 }
 
-/// Non-blocking streaming runner for `update.sh` (VPNGuard-grade pipe draining).
+/// Non-blocking streaming runner for `update.sh`. Drains both pipes, so a long build cannot block.
 public final class LocalRepoUpdater: Sendable {
     public init() {}
 

@@ -29,6 +29,11 @@ jobs:
           ./scripts/build-app.sh
           (cd build && shasum -a 256 "CliCla-${CLICLA_VERSION}.zip" > "CliCla-${CLICLA_VERSION}.zip.sha256")
 
+      - name: Build DMG
+        run: |
+          ./scripts/build-dmg.sh
+          (cd build && shasum -a 256 "CliCla-${CLICLA_VERSION}.dmg" > "CliCla-${CLICLA_VERSION}.dmg.sha256")
+
       - name: Sign release archive with Ed25519 (when key configured)
         env:
           RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
@@ -60,11 +65,17 @@ jobs:
           ASSETS=(
             "build/CliCla-${CLICLA_VERSION}.zip"
             "build/CliCla-${CLICLA_VERSION}.zip.sha256"
+            "build/CliCla-${CLICLA_VERSION}.dmg"
+            "build/CliCla-${CLICLA_VERSION}.dmg.sha256"
             "scripts/install-app.sh"
           )
           if [[ -f "build/CliCla-${CLICLA_VERSION}.zip.sig" ]]; then
             ASSETS+=("build/CliCla-${CLICLA_VERSION}.zip.sig")
           fi
+          {
+            awk -v head="## [${CLICLA_VERSION}]" 'index($0, head) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md
+            printf '\n**macOS 14+, Apple silicon (M1 и новее).** [Как установить](https://github.com/%s#установка)\n' "${GITHUB_REPOSITORY}"
+          } > build/notes.md
           gh release create "${TAG}" "${ASSETS[@]}" \
             --title "CliCla ${TAG}" \
-            --generate-notes
+            --notes-file build/notes.md
