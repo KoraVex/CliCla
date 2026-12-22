@@ -85,7 +85,24 @@ public final class RulesEngine: Sendable {
             collectedHits.append((rule, node))
         }
 
+        // Xcode checks packages out as Git repositories. They stay, and the build next to them is offered on its own.
+        let derivedData = home + "/" + ContentPolicy.derivedData
+        var hits: [(CleanupRule, ScannedNode)] = []
         for (rule, node) in collectedHits.items {
+            guard node.path == derivedData, node.containsRepository else { hits.append((rule, node)); continue }
+            matchedPaths.insert(node.path)
+            for relative in ContentPolicy.xcodeBuildFolders(home: home) {
+                guard cancellation?.isCancelled != true,
+                      let part = scanner.measurePath(home + "/" + relative, token: cancellation) else { continue }
+                let name = relative.dropFirst(ContentPolicy.derivedData.count + 1).replacingOccurrences(of: "/", with: " · ")
+                hits.append((CleanupRule(id: rule.id + "." + relative, relativePath: relative,
+                    displayName: rule.displayName + " · " + name, category: rule.category, risk: rule.risk,
+                    explanation: rule.explanation, consequence: rule.consequence,
+                    preferDirectUnlink: rule.preferDirectUnlink, minBytes: rule.minBytes), part))
+            }
+        }
+
+        for (rule, node) in hits {
             guard node.allocatedBytes >= rule.minBytes else { continue }
             matchedPaths.insert(node.path)
             if cancellation?.isCancelled == true { break }
@@ -97,7 +114,8 @@ public final class RulesEngine: Sendable {
             let busyBrowser = rule.relativePath == CacheCatalog.safari &&
                 (!ctx.openByProcesses.isEmpty || !CacheCatalog.browserReady(node.path))
             let offlineMusic = rule.relativePath == CacheCatalog.spotify && CacheCatalog.spotifyHasDownloads(home: home)
-            let protected = busyBrowser || offlineMusic || overlapsProtection || node.containsPrivateState || node.containsRepository || node.inaccessibleCount > 0
+            let protected = busyBrowser || offlineMusic || overlapsProtection
+                || ContentPolicy.refusal(node, source: .deterministicRule, home: home) != nil
             let risk: RiskLevel = protected ? .personal :
                 (openFiles.openPaths.isEmpty ? max(rule.risk, .review) : rule.risk)
             let action: ActionKind = rule.preferDirectUnlink && !cachesOnly && !leaves.contains(rule.relativePath) ? .directUnlink : .moveToTrash
@@ -168,7 +186,7 @@ public final class RulesEngine: Sendable {
                         ?? (dict["ProgramArguments"] as? [String])?.first
                     if let prog = programPath,
                        !prog.isEmpty,
-                       !FileManager.default.fileExists(atPath: prog) {
+                       LaunchAgentsManager.isMissing(prog) {
                         matchedPaths.insert(fullPath)
                         findings.append(
                             Finding(

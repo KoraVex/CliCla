@@ -83,31 +83,42 @@ public final class DiskScanner: Sendable {
         var errors = 0
         var repository = false
         var privateState = false
+        var secrets = false
         var children: [String] = []
         var links: [FileIdentity: Int64] = [:]
         var duplicates = 0
 
-        private static let privateNames: Set<String> = [
+        private static let secretNames: Set<String> = [
             ".ssh", ".gnupg", ".aws", ".kube", ".env", ".netrc", ".npmrc", ".git-credentials",
             "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "credentials", "credentials.json",
-            "secrets", "secrets.json", "keychains", "backup", "backups", "backups.backupdb",
-            "mobilesync", "database", "databases", "profiles", "wallet.dat", "login data", "cookies"
+            "secrets", "secrets.json", "keychains", "backups.backupdb",
+            "mobilesync", "wallet.dat", "login data", "cookies"
         ]
+        private static let secretExtensions: Set<Substring> = [
+            "secret", "pem", "p12", "pfx", "gpg", "kdbx", "keychain", "keychain-db", "sparsebundle", "photoslibrary"
+        ]
+        private static let privateNames: Set<String> = ["backup", "backups", "database", "databases", "profiles"]
         private static let privateExtensions: Set<Substring> = [
-            "secret", "pem", "key", "p12", "pfx", "gpg", "kdbx", "keychain", "keychain-db", "sql", "db",
-            "sqlite", "sqlite3", "sqlite-wal", "sqlite-shm", "db-wal", "db-shm", "realm", "mdb",
-            "backup", "bak", "sparsebundle", "photoslibrary", "vmdk", "qcow2", "vdi", "pvm", "utm"
+            "key", "sql", "db", "sqlite", "sqlite3", "sqlite-wal", "sqlite-shm", "db-wal", "db-shm", "realm", "mdb",
+            "backup", "bak", "vmdk", "qcow2", "vdi", "pvm", "utm"
         ]
+        /// A private key is a few kilobytes of text. A larger `.key` file or a folder is a Keynote presentation.
+        private static let largestKeyFile: Int64 = 64 * 1024
 
-        func observe(_ name: String) {
-            if privateState && (repository || name.utf8.count != 4) { return }
+        func observe(_ entry: ImmediateEntry) {
+            let name = entry.name
+            if secrets && (repository || name.utf8.count != 4) { return }
             let lower = name.lowercased()
             if lower == ".git" { repository = true }
-            guard !privateState else { return }
-            if Self.privateNames.contains(lower) || lower.hasPrefix(".env.") {
+            guard !secrets else { return }
+            let ext = lower.lastIndex(of: ".").map { lower[lower.index(after: $0)...] }
+            if Self.secretNames.contains(lower) || lower.hasPrefix(".env.")
+                || ext.map(Self.secretExtensions.contains) == true
+                || (ext == "key" && !entry.isDirectory && entry.allocatedBytes <= Self.largestKeyFile) {
+                secrets = true
                 privateState = true
-            } else if let dot = lower.lastIndex(of: ".") {
-                privateState = Self.privateExtensions.contains(lower[lower.index(after: dot)...])
+            } else if !privateState {
+                privateState = Self.privateNames.contains(lower) || ext.map(Self.privateExtensions.contains) == true
             }
         }
 
@@ -127,6 +138,7 @@ public final class DiskScanner: Sendable {
             errors += child.errors
             repository = repository || child.repository
             privateState = privateState || child.privateState
+            secrets = secrets || child.secrets
             bytes += child.bytes
             duplicates += child.duplicates
             for (identity, size) in child.links {
@@ -144,6 +156,7 @@ public final class DiskScanner: Sendable {
                         directoryCount: dirs, isDirectory: entry.isDirectory, lastModified: entry.modTime,
                         topChildrenNames: children, hasHardlinksDeduplicated: duplicates > 0,
                         containsRepository: repository, containsPrivateState: privateState,
+                        containsSecrets: secrets,
                         inaccessibleCount: errors)
         }
     }
@@ -232,7 +245,7 @@ public final class DiskScanner: Sendable {
             let result = Results()
             let measure = result.totals
             branches.append(Branch(job: job, parent: parent, report: report, result: result))
-            measure.observe(job.entry.name)
+            measure.observe(job.entry)
             guard job.entry.isDirectory else { measure.addFile(job.entry, dev: job.dev); return }
             if depth >= partitionDepth || index >= 4096 {
                 leaves.append(index)
@@ -248,7 +261,7 @@ public final class DiskScanner: Sendable {
                 if entry.isDirectory || (expose && entry.allocatedBytes >= options.minTopLevelBytes) {
                     subjobs.append(Job(path: child, entry: entry, dev: dev))
                 } else {
-                    measure.observe(entry.name)
+                    measure.observe(entry)
                     measure.addFile(entry, dev: dev)
                 }
             }
@@ -314,7 +327,7 @@ public final class DiskScanner: Sendable {
                                    fileID: st.st_ino, linkCount: UInt32(st.st_nlink),
                                    modTime: Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec)))
         let measure = Measure()
-        measure.observe(entry.name)
+        measure.observe(entry)
         if entry.isDirectory {
             var nodes: [ScannedNode] = []
             walk(expanded, into: measure, requested: [], options: Options(excludedPrefixes: [Self.deviceFS]),
@@ -363,7 +376,7 @@ public final class DiskScanner: Sendable {
                     if !child.isEmpty && excluded(child, options: options) { return }
                     if collectNames && parent.children.count < 12 { parent.children.append(entry.name) }
                     let sub = report ? Measure() : parent
-                    sub.observe(entry.name)
+                    sub.observe(entry)
                     if entry.isDirectory {
                         if report { stack.append(.finish(child, entry, sub, parent)) }
                         parent.dirs += 1

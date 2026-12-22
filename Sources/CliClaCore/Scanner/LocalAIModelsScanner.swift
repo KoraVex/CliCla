@@ -82,6 +82,16 @@ public final class LocalAIModelsScanner: Sendable {
         ).matchingSnapshot(model.scannedIdentity)
     }
 
+    /// The full name Ollama itself uses: `registry.ollama.ai/library/llama3.2/latest` is `llama3.2:latest`,
+    /// but a model of another author or registry keeps both, otherwise a namesake would be removed.
+    static func ollamaName(manifest path: String) -> String? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 4, parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }) else { return nil }
+        let name = "\(parts[2]):\(parts[3])"
+        if parts[0] != "registry.ollama.ai" { return "\(parts[0])/\(parts[1])/\(name)" }
+        return parts[1] == "library" ? name : "\(parts[1])/\(name)"
+    }
+
     private func scanOllamaModels(homeDirectory: String) -> [LocalAIModelRecord] {
         let manifestsRoot = "\(homeDirectory)/.ollama/models/manifests"
         let blobsRoot = "\(homeDirectory)/.ollama/models/blobs"
@@ -108,16 +118,8 @@ public final class LocalAIModelsScanner: Sendable {
                 }
             }
 
-            // rel format: registry.ollama.ai/library/llama3.2/latest -> llama3.2:latest
-            let parts = rel.split(separator: "/").map(String.init)
-            let tag: String
-            if parts.count >= 2 {
-                let modelName = parts[parts.count - 2]
-                let modelTag = parts[parts.count - 1]
-                tag = "\(modelName):\(modelTag)"
-            } else {
-                tag = rel
-            }
+            // `ollama rm` cannot be undone, so an unclear name is never offered.
+            guard let tag = Self.ollamaName(manifest: rel) else { continue }
 
             if totalBytes > 0 {
                 records.append(

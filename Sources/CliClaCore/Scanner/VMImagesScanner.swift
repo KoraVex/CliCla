@@ -111,7 +111,7 @@ public final class VMImagesScanner: Sendable {
             estimatedBytes: vm.allocatedBytes,
             isApproximateSize: true,
             risk: .review,
-            source: .deterministicRule,
+            source: .userChoice,
             explanation: "Образ виртуальной машины \(vm.hypervisor.rawValue).",
             consequence: "Образ будет перенесён в Корзину (можно восстановить).",
             action: .moveToTrash,

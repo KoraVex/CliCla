@@ -89,6 +89,17 @@ public final class ProjectArtifactsScanner: Sendable {
         uniqueKeysWithValues: signatures.map { ($0.folderName, $0) }
     )
 
+    /// A folder with a known name next to the file of its tool, exactly as `scan` finds it.
+    static func isArtifact(_ path: String) -> Bool {
+        guard let signature = signatureByName[(path as NSString).lastPathComponent] else { return false }
+        let project = (path as NSString).deletingLastPathComponent
+        var st = stat()
+        guard lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else { return false }
+        return signature.requiredSiblingMarkers.contains {
+            lstat(project + "/" + $0, &st) == 0 && st.st_mode & S_IFMT == S_IFREG
+        }
+    }
+
     private static let skipDescentNames: Set<String> = [
         ".git", "Library", ".Trash", "node_modules", "target", ".venv", "venv", ".build", "Pods", ".next", ".turbo", ".nuxt",
         ".svelte-kit", ".angular", ".parcel-cache", ".astro", ".output", ".dart_tool", ".gradle", ".tox", ".mypy_cache", ".ruff_cache"

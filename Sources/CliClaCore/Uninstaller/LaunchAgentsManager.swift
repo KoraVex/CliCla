@@ -56,7 +56,7 @@ public final class LaunchAgentsManager: Sendable {
             let label = (dict["Label"] as? String) ?? (file as NSString).deletingPathExtension
             let prog: String? = (dict["Program"] as? String)
                 ?? (dict["ProgramArguments"] as? [String])?.first
-            let exists = prog.map { FileManager.default.fileExists(atPath: $0) } ?? true
+            let exists = prog.map { !Self.isMissing($0) } ?? true
             let runAtLoad = (dict["RunAtLoad"] as? Bool) ?? false
             let keepAlive: Bool
             if let b = dict["KeepAlive"] as? Bool {
@@ -103,6 +103,26 @@ public final class LaunchAgentsManager: Sendable {
             action: .launchdBootoutAndTrash(label: agent.label, plistPath: agent.plistPath),
             isSelected: !agent.programExists
         )
+    }
+
+    /// True only when the file is certainly gone. launchd finds a bare name like `node` through its own search path,
+    /// and a program on a disconnected disk or in an unreadable folder may be fine.
+    static func isMissing(_ program: String) -> Bool {
+        guard program.hasPrefix("/") else { return false }
+        let parts = program.split(separator: "/")
+        if parts.count > 1, parts[0] == "Volumes", !FileManager.default.fileExists(atPath: "/Volumes/\(parts[1])") { return false }
+        var st = stat()
+        return stat(program, &st) != 0 && (errno == ENOENT || errno == ENOTDIR)
+    }
+
+    /// Unloads the agent. One that is not loaded is already in the wanted state.
+    static func unload(_ label: String) -> (ok: Bool, error: String) {
+        let target = "gui/\(getuid())/\(label)"
+        let out = ShellRunner.run(executable: "/bin/launchctl", arguments: ["bootout", target], timeoutSeconds: 10)
+        if out.exitCode == 0 { return (true, "") }
+        // 113: launchd knows no such service. Any other answer means the agent may still run.
+        let state = ShellRunner.run(executable: "/bin/launchctl", arguments: ["print", target], timeoutSeconds: 5)
+        return (state.exitCode == 113, out.stderr)
     }
 
     private func fetchLoadedLabels() -> Set<String> {

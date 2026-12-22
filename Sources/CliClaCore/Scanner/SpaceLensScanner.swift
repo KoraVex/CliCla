@@ -100,7 +100,7 @@ public final class SpaceLensScanner: Sendable {
             category: "Space Lens",
             estimatedBytes: entry.allocatedBytes,
             risk: .review,
-            source: .deterministicRule,
+            source: .userChoice,
             explanation: "Выбрано вручную в Space Lens (\(entry.isDirectory ? "папка" : "файл")).",
             consequence: "Будет перенесено в Корзину (можно восстановить).",
             action: .moveToTrash,

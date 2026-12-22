@@ -24,6 +24,19 @@ public struct SafetyGuard: Sendable {
             "\(homeDirectory)/Library/Caches",
             "\(homeDirectory)/Library/Preferences",
             "\(homeDirectory)/Library/Developer",
+            "\(homeDirectory)/Library/Containers",
+            "\(homeDirectory)/Library/Group Containers",
+            "\(homeDirectory)/Library/Application Scripts",
+            "\(homeDirectory)/Library/Mobile Documents",
+            "\(homeDirectory)/Library/CloudStorage",
+            "\(homeDirectory)/Library/Fonts",
+            "\(homeDirectory)/Library/LaunchAgents",
+            "\(homeDirectory)/.config",
+            "\(homeDirectory)/.local",
+            "\(homeDirectory)/.local/share",
+            "\(homeDirectory)/Applications",
+            "\(homeDirectory)/Public",
+            "/Volumes", "/opt", "/opt/homebrew", "/usr/local",
             "\(homeDirectory)/Desktop",
             "\(homeDirectory)/Documents",
             "\(homeDirectory)/Downloads",
@@ -31,6 +44,12 @@ public struct SafetyGuard: Sendable {
             "\(homeDirectory)/Movies",
             "\(homeDirectory)/Music"
         ]
+    }
+
+    /// Every direct child is a whole iCloud container, cloud account or disk.
+    /// Removing one from a synced folder removes it on the other devices too.
+    var hardStopParents: Set<String> {
+        ["\(homeDirectory)/Library/Mobile Documents", "\(homeDirectory)/Library/CloudStorage", "/Volumes"]
     }
 
     public var hardStopPrefixes: [String] {
@@ -86,6 +105,14 @@ public struct SafetyGuard: Sendable {
         let clean = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
         if hardStopExactPaths.contains(where: { $0.lowercased() == clean.lowercased() }) {
             return "Защищённая корневая или системная директория."
+        }
+        let parent = (clean as NSString).deletingLastPathComponent.lowercased()
+        if hardStopParents.contains(where: { $0.lowercased() == parent }) {
+            return "Корень облачного хранилища или диска."
+        }
+        // The library is named differently in every system language.
+        if clean.lowercased().split(separator: "/").contains(where: { $0.hasSuffix(".photoslibrary") }) {
+            return "Медиатека приложения «Фото»."
         }
         for prefix in hardStopPrefixes {
             let cleanPrefix = prefix.hasSuffix("/") ? String(prefix.dropLast()) : prefix

@@ -40,6 +40,8 @@ public enum ClassificationSource: String, Codable, Sendable {
     case leftoverGraph = "leftover_graph"
     case aiEstimate = "ai_estimate"
     case systemCollector = "system_collector"
+    /// Picked by hand on a screen that shows the user's own files.
+    case userChoice = "user_choice"
     case unknown = "unknown"
 }
 
@@ -102,7 +104,10 @@ public struct ScannedNode: Codable, Sendable, Identifiable, Equatable {
     public let lastModified: Date
     public let topChildrenNames: [String]
     public let containsRepository: Bool
+    /// Credentials or databases, backups and disk images.
     public let containsPrivateState: Bool
+    /// The part of the above that is never removed even when picked by hand: keys, passwords, photo libraries, backups.
+    public let containsSecrets: Bool
     public let inaccessibleCount: Int
     public let scannedIdentity: FileIdentity?
     public let hasHardlinksDeduplicated: Bool
@@ -119,6 +124,7 @@ public struct ScannedNode: Codable, Sendable, Identifiable, Equatable {
         hasHardlinksDeduplicated: Bool = false,
         containsRepository: Bool = false,
         containsPrivateState: Bool = false,
+        containsSecrets: Bool = false,
         inaccessibleCount: Int = 0
     ) {
         self.path = path
@@ -131,6 +137,7 @@ public struct ScannedNode: Codable, Sendable, Identifiable, Equatable {
         self.topChildrenNames = topChildrenNames
         self.containsRepository = containsRepository
         self.containsPrivateState = containsPrivateState
+        self.containsSecrets = containsSecrets
         self.inaccessibleCount = inaccessibleCount
         self.scannedIdentity = FileIdentity(path: path)
         self.hasHardlinksDeduplicated = hasHardlinksDeduplicated

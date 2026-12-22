@@ -222,7 +222,7 @@ public final class DuplicatesScanner: Sendable {
             category: "Дубликаты файлов",
             estimatedBytes: item.sizeBytes,
             risk: item.isReadOnly ? .personal : .review,
-            source: .deterministicRule,
+            source: .userChoice,
             explanation: "Точный побайтовый дубликат (SHA-256 подтверждён).",
             consequence: "Копия будет перенесена в Корзину (можно восстановить).",
             action: .moveToTrash,

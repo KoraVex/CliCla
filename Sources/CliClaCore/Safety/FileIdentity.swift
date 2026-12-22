@@ -36,7 +36,7 @@ extension Finding {
     public static func manualTrash(path: String, name: String, category: String, bytes: Int64,
                                    explanation: String, identity: FileIdentity?) -> Finding {
         Finding(path: path, displayName: name, category: category, estimatedBytes: bytes, risk: .review,
-                source: .deterministicRule, explanation: explanation,
+                source: .userChoice, explanation: explanation,
                 consequence: "Будет перенесено в Корзину (можно восстановить).",
                 action: .moveToTrash, isSelected: false).matchingSnapshot(identity)
     }

@@ -192,7 +192,7 @@ public final class LargeFilesScanner: Sendable {
             category: "Крупные и старые файлы",
             estimatedBytes: record.allocatedBytes,
             risk: .review,
-            source: .deterministicRule,
+            source: .userChoice,
             explanation: "Крупный файл (\(record.category.rawValue)), не открывали \(record.ageDays) дн.",
             consequence: "Будет перенесён в Корзину (можно восстановить).",
             action: .moveToTrash,

@@ -89,11 +89,17 @@ public final class ActionExecutor: Sendable {
             finding.risk = .personal
             return "Путь защищён Git. Проверьте индекс, локальные изменения и публикацию коммитов."
         }
-        if finding.source == .deterministicRule {
-            guard let node = DiskScanner().measurePath(finding.path),
-                  !node.containsPrivateState, !node.containsRepository, node.inaccessibleCount == 0 else {
+        if finding.source == .userChoice {
+            guard finding.action == .moveToTrash else { return "Неподдерживаемая команда или цель." }
+        }
+        if finding.source == .deterministicRule || finding.source == .userChoice {
+            guard let node = DiskScanner().measurePath(finding.path) else {
                 finding.risk = .personal
                 return "Повторная проверка не подтвердила безопасность содержимого."
+            }
+            if let reason = ContentPolicy.refusal(node, source: finding.source, home: safetyGuard.homeDirectory) {
+                finding.risk = .personal
+                return reason
             }
         }
         if finding.path.contains("/build-tools/"), finding.path.hasSuffix("/gocache") {
@@ -172,9 +178,8 @@ public final class ActionExecutor: Sendable {
                   plist["Label"] as? String == label, stillMatches(finding) else {
                 return (false, "Не удалось подтвердить метку агента.")
             }
-            let out = ShellRunner.run(executable: "/bin/launchctl",
-                arguments: ["bootout", "gui/\(getuid())/\(label)"], timeoutSeconds: 10)
-            guard out.exitCode == 0 else { return (false, "Ошибка launchctl bootout: \(out.stderr.prefix(200))") }
+            let unloaded = LaunchAgentsManager.unload(label)
+            guard unloaded.ok else { return (false, "Ошибка launchctl bootout: \(unloaded.error.prefix(200))") }
             guard stillMatches(finding) else { return (false, "После выгрузки агента путь изменился.") }
             return trash(plistPath)
         }

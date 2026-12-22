@@ -473,6 +473,8 @@ public enum EnglishText {
         "Путь не удалось разрешить.": "The path could not be resolved.",
         "Не удалось прочитать путь.": "The path could not be read.",
         "Защищённая корневая или системная директория.": "Protected root or system directory.",
+        "Корень облачного хранилища или диска.": "The root of a cloud storage or a disk.",
+        "Медиатека приложения «Фото».": "A Photos library.",
         "Неподдерживаемая команда или цель.": "Unsupported command or target.",
         "Путь агента не совпадает с проверенным путём.": "The agent path does not match the checked path.",
         "незакоммиченные изменения": "uncommitted changes",
@@ -539,6 +541,10 @@ public enum EnglishText {
         "Путь защищён Git. Проверьте индекс, локальные изменения и публикацию коммитов.":
             "The path is protected by Git. Check the index, local changes and unpushed commits.",
         "Повторная проверка не подтвердила безопасность содержимого.": "The second check could not confirm that the contents are safe to remove.",
+        "Внутри есть ключи, пароли или резервные копии. Удалите объект в Finder, если уверены.":
+            "It contains keys, passwords or backups. Remove it in Finder if you are sure.",
+        "Внутри есть данные программы. Удалите их через саму программу или раздел «Удаление программ».":
+            "It contains app data. Remove it in the app itself or in the Uninstaller section.",
         "Структура кэша Go изменилась. Повторите проверку.": "The Go cache structure changed. Scan again.",
         "Программа запущена или формат кэша изменился. Закройте её и повторите проверку.":
             "The app is running or the cache format changed. Close the app and scan again.",
