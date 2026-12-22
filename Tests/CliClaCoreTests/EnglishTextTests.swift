@@ -64,7 +64,7 @@ final class EnglishTextTests: XCTestCase {
                                     "# CliCla — только для просмотра. Скрипт ничего не удаляет."]
         let minimum = ["Rules/DefaultRules.swift": 100, "Rules/CacheCatalog.swift": 80, "Rules/MetalShaderCache.swift": 4,
                        "Rules/GoBuildCache.swift": 3, "Rules/RulesEngine.swift": 12, "Executor/ActionExecutor.swift": 25,
-                       "Executor/DirectUnlink.swift": 1, "Safety/SafetyGuard.swift": 10,
+                       "Executor/DirectUnlink.swift": 1, "Executor/TrashBin.swift": 5, "Safety/SafetyGuard.swift": 10,
                        "Scanner/SystemMetricsCollector.swift": 18,
                        "CliClaOrchestrator.swift": 4, "AI/AIAnalyzer.swift": 12, "Monitor/DiskMonitor.swift": 3,
                        "Updater/GitHubReleaseUpdater.swift": 15, "Updater/LocalRepoUpdater.swift": 4,

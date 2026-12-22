@@ -15,9 +15,9 @@ public struct LeftoverReview: Identifiable, Sendable {
         var identifiers = Set<String>()
         for directory in ["/Applications", home + "/Applications", "/System/Applications"] {
             if directory.hasPrefix(home), !FileManager.default.fileExists(atPath: directory) { continue }
-            guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return nil }
-            for app in names where app.lowercased().hasSuffix(".app") {
-                if let id = Bundle(path: directory + "/" + app)?.bundleIdentifier { identifiers.insert(id.lowercased()) }
+            guard let bundles = AppUninstaller.bundles(in: directory) else { return nil }
+            for app in bundles {
+                if let id = Bundle(path: app)?.bundleIdentifier { identifiers.insert(id.lowercased()) }
             }
         }
         let receipts = ShellRunner.run(executable: "/usr/sbin/pkgutil", arguments: ["--pkgs"], timeoutSeconds: 5)

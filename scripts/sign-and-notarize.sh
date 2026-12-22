@@ -28,6 +28,7 @@ echo "1/5 Building release CliCla.app..."
 "$ROOT_DIR/scripts/build-app.sh" "$APP_DIR"
 
 echo "2/5 Signing CliCla.app with Hardened Runtime..."
+codesign --force --options runtime --timestamp --identifier com.clicla.cli --sign "$DEVELOPER_ID_IDENTITY" "$APP_DIR/Contents/Helpers/clicla"
 codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_IDENTITY" "$APP_DIR"
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 

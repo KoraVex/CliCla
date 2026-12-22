@@ -563,6 +563,9 @@ public enum EnglishText {
         "Закройте приложения, использующие объект, и повторите проверку.": "Close the apps using this item and scan again.",
         "Путь изменился.": "The path changed.",
         "Перемещено в Корзину.": "Moved to Trash.",
+        "Удалено из Корзины навсегда.": "Permanently deleted from the Trash.",
+        "Осталось в Корзине: внутри есть репозиторий Git или файлы без доступа. Удалите в Finder.":
+            "Left in the Trash: it contains a Git repository or files without access. Delete it in Finder.",
         "Удалено напрямую (O_NOFOLLOW).": "Deleted directly (O_NOFOLLOW).",
         "Не удалось подтвердить метку агента.": "Could not confirm the agent label.",
         "После выгрузки агента путь изменился.": "The path changed after the agent was unloaded."

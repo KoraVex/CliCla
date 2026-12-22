@@ -134,6 +134,12 @@ public final class CleanerViewModel {
             saveAIConfig()
         }
     }
+    var textSize: TextSize {
+        didSet {
+            UserDefaults.standard.set(textSize.rawValue, forKey: TextSize.key)
+            NeoTheme.textScale = textSize.scale
+        }
+    }
     public var language: AppLanguage {
         didSet {
             UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey)
@@ -168,6 +174,8 @@ public final class CleanerViewModel {
     public var isScanningVMs: Bool = false
     public var ignoredPaths: [String] = []
     public var trashSizeBytes: Int64 = 0
+    var trashRecords: [TrashRecord] = []
+    var pendingTrash: [TrashItem]?
     public var reminderCadence: CleanReminderCadence {
         didSet { UserDefaults.standard.set(reminderCadence.rawValue, forKey: Self.reminderCadenceKey) }
     }
@@ -210,7 +218,7 @@ public final class CleanerViewModel {
     var scheduleStatus = UserDefaults.standard.string(forKey: "scheduleStatus.v2") ?? ""
     var leftoverPaths: [String] = []
     let orchestrator = CliClaOrchestrator(rulesEngine: RulesEngine(rules: DefaultRules.loadRules(cacheScan: true), includeCompiler: true))
-    private let uninstaller = AppUninstaller()
+    let uninstaller = AppUninstaller()
     private let largeFilesScanner = LargeFilesScanner()
     private let projectArtifactsScanner = ProjectArtifactsScanner()
     private let spaceLensScanner = SpaceLensScanner()
@@ -247,6 +255,9 @@ public final class CleanerViewModel {
         self.ignoredPaths = orchestrator.ignoreStore.loadPaths()
         let savedLang = UserDefaults.standard.string(forKey: Self.languageKey).flatMap(AppLanguage.init) ?? .system
         self.language = savedLang
+        let savedSize = UserDefaults.standard.string(forKey: TextSize.key).flatMap(TextSize.init) ?? .regular
+        self.textSize = savedSize
+        NeoTheme.textScale = savedSize.scale
         ByteFormat.useEnglishUnits(savedLang == .en)
         if Bundle.main.bundleIdentifier != nil {
             self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
@@ -255,9 +266,7 @@ public final class CleanerViewModel {
            let decoded = try? JSONDecoder().decode(AIConfig.self, from: data) {
             var config = decoded
             if config.provider != .localEndpoint { config.endpointURL = config.provider.defaultBaseURL }
-            if config.provider == .anthropic && config.model == "claude-3-5-haiku-latest" {
-                config.model = AIProviderKind.anthropic.defaultModel
-            }
+            config.model = config.provider.current(config.model)
             // Older versions persisted a key without reliable provider ownership.
             if let legacy = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let key = legacy["apiKey"] as? String, !key.isEmpty {
@@ -476,57 +485,13 @@ public final class CleanerViewModel {
         stopping.insert(scan)
     }
 
-    private func manual<T: Sendable>(_ scan: ManualScan, _ work: @escaping @Sendable (ScanCancellationToken) -> T) async -> T? {
+    func manual<T: Sendable>(_ scan: ManualScan, _ work: @escaping @Sendable (ScanCancellationToken) -> T) async -> T? {
         let token = ScanCancellationToken()
         manualTokens[scan] = token
         let value = await Task.detached(priority: .userInitiated) { work(token) }.value
         manualTokens[scan] = nil
         stopping.remove(scan)
         return token.isCancelled ? nil : value
-    }
-
-    public func scanInstalledApps() async {
-        guard !isScanningApps else { return }
-        isScanningApps = true
-        let uninstallerRef = self.uninstaller
-        if let apps = await manual(.apps, { uninstallerRef.discoverInstalledApps(token: $0) }) { installedApps = apps }
-        self.isScanningApps = false
-    }
-
-    public func uninstallApp(_ app: InstalledAppRecord, including paths: Set<String> = []) async {
-        guard !app.protected, !isCleaning else { return }
-        isCleaning = true
-        guard !app.isRunning, NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleId).isEmpty else {
-            isCleaning = false
-            errorBanner = L10n.t("Закройте программу и повторите поиск.", "Quit the app and scan again.", lang: language)
-            return
-        }
-        let uninstallFindings = uninstaller.buildUninstallFindings(for: app, includeAppBundle: true)
-            .filter { $0.path == app.appPath || paths.contains($0.path) }
-        guard uninstallFindings.first?.path == app.appPath, uninstallFindings.count == paths.count + 1 else {
-            isCleaning = false
-            return
-        }
-        var results = [CleanupItemResult]()
-        for target in uninstallFindings {
-            guard NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleId).isEmpty else { break }
-            let step = await orchestrator.executor.execute(findings: [target], dryRun: false)
-            results += step
-            if step.first?.succeeded != true { break }
-        }
-        self.lastCleanupResults = results
-        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if results.count == uninstallFindings.count && results.allSatisfy(\.succeeded) {
-            installedApps.removeAll { $0.id == app.id }
-            statusMessage = L10n.t("Приложение \(app.name) и выбранные объекты перенесены в Корзину.", "\(app.name) and the selected items were moved to the Trash.", lang: language)
-        } else {
-            if results.first?.succeeded == true { installedApps.removeAll { $0.id == app.id } }
-            if errorBanner == nil {
-                errorBanner = L10n.t("Операция прервана. Проверьте журнал и обновите список.", "Operation interrupted. Check the log and refresh.", lang: language)
-            }
-
-        }
-        isCleaning = false
     }
 
     public var selectedFindings: [Finding] {
@@ -1130,20 +1095,6 @@ public final class CleanerViewModel {
         isCleaning = false
     }
 
-    public func refreshTrashSize() async {
-        let disk = orchestrator.scanner
-        let trashPath = "\(NSHomeDirectory())/.Trash"
-        let bytes = await Task.detached(priority: .utility) {
-            disk.measurePath(trashPath)?.allocatedBytes ?? 0
-        }.value
-        self.trashSizeBytes = bytes
-    }
-
-    public func revealTrash() {
-        let url = URL(fileURLWithPath: "\(NSHomeDirectory())/.Trash")
-        NSWorkspace.shared.open(url)
-    }
-
     public func checkScheduledReminderIfDue() {
         let days = reminderCadence.intervalDays
         guard days > 0 else { return }
@@ -1167,6 +1118,7 @@ public final class CleanerViewModel {
     }
 
     public func loadHistory() async {
+        await refreshRestorable()
         auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
     }
 

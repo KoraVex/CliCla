@@ -152,7 +152,7 @@ private struct NeoButtonStyle: ButtonStyle {
             .contentShape(Rectangle())
             .background(isHovering && !showShadow ? NeoTheme.surfaceHover : fill)
             .overlay(Rectangle().strokeBorder(border, lineWidth: 2))
-            .background(Rectangle().fill(.black).offset(x: depth, y: depth).opacity(depth > 0 ? 1 : 0))
+            .background(Rectangle().fill(NeoTheme.shadow).offset(x: depth, y: depth).opacity(depth > 0 ? 1 : 0))
             .offset(x: pressed ? 2 : 0, y: pressed ? 2 : 0)
             .opacity(disabled ? 0.45 : 1.0)
             .onHover { isHovering = $0 }

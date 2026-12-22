@@ -101,6 +101,13 @@ public struct SafetyGuard: Sendable {
         return (true, nil)
     }
 
+    /// The same stop list for a path that does not exist yet, such as the place an item returns to.
+    func stopReason(_ path: String) -> String? {
+        guard path.hasPrefix("/"), !path.utf8.contains(0),
+              !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { return "Недопустимый путь." }
+        return matchStopList(path)
+    }
+
     private func matchStopList(_ path: String) -> String? {
         let clean = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
         if hardStopExactPaths.contains(where: { $0.lowercased() == clean.lowercased() }) {

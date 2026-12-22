@@ -80,6 +80,10 @@ public enum L10n {
         case "Saved State": return "Состояние окон"
         case "Logs": return "Логи"
         case "LaunchAgent": return "Автозагрузка"
+        case "LaunchDaemon": return "Системная служба"
+        case "Privileged Helper": return "Системный помощник"
+        case "Application Scripts": return "Скрипты программы"
+        case "Cookies": return "Файлы cookie"
         default: return kind
         }
     }

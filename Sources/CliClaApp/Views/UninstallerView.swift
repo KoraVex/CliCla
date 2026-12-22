@@ -8,7 +8,7 @@ struct UninstallerView: View {
     @State private var searchText: String = ""
     @State private var chosen = Set<String>()
     private func chosenBytes(_ app: InstalledAppRecord) -> Int64 {
-        app.appBytes + app.relatedPaths.filter { chosen.contains($0.path) }.reduce(0) { $0 + $1.bytes }
+        (app.needsAdministrator ? 0 : app.appBytes) + app.relatedPaths.filter { chosen.contains($0.path) }.reduce(0) { $0 + $1.bytes }
     }
     @State private var selectedApp: InstalledAppRecord?
     @State private var appPendingUninstall: InstalledAppRecord?
@@ -111,7 +111,7 @@ struct UninstallerView: View {
                             .padding(12)
                         }
                     }
-                    .frame(width: 340)
+                    .frame(width: 320)
                     .background(NeoTheme.surfaceInset)
 
                     Rectangle().fill(NeoTheme.border).frame(width: 2)
@@ -125,7 +125,7 @@ struct UninstallerView: View {
                             title: t("Выберите программу", "Select an App"),
                             description: t(
                                 "Здесь появятся все связанные с ней файлы.",
-                                "The app bundle and all related files in ~/Library will appear here."
+                                "The app and all its related files will appear here."
                             )
                         )
                     }
@@ -146,12 +146,17 @@ struct UninstallerView: View {
                 await vm.scanInstalledApps()
             }
         }
-        .neoConfirm(t("Удалить программу и выбранные файлы?", "Uninstall app and selected items?"), isPresented: Binding(
+        .neoConfirm(appPendingUninstall?.needsAdministrator == true
+                    ? t("Удалить выбранные файлы?", "Remove selected files?")
+                    : t("Удалить программу и выбранные файлы?", "Uninstall app and selected items?"), isPresented: Binding(
             get: { appPendingUninstall != nil }, set: { if !$0 { appPendingUninstall = nil } }),
             confirm: t("В Корзину", "Move to Trash") + " (\(ByteFormat.string(appPendingUninstall.map(chosenBytes) ?? 0)))",
             language: vm.language,
             message: appPendingUninstall.map { app in
-                t("В Корзину будут перенесены \(app.name).app и связанные объекты: \(chosen.count). Их можно вернуть.",
+                app.needsAdministrator
+                ? t("В Корзину будут перенесены файлы программы \(app.name): \(chosen.count). Их можно вернуть. Сама программа останется.",
+                    "Files of \(app.name) to move to the Trash: \(chosen.count). They can be restored. The app itself stays.")
+                : t("В Корзину будут перенесены \(app.name).app и связанные объекты: \(chosen.count). Их можно вернуть.",
                   "\(app.name).app and \(chosen.count) related items will be moved to Trash (recoverable).")
             } ?? "") {
             if let app = appPendingUninstall {
@@ -211,13 +216,21 @@ struct UninstallerView: View {
                             .overlay(Rectangle().strokeBorder(NeoTheme.amber, lineWidth: 1.5))
                         }
 
+                        if app.needsAdministrator && !app.protected {
+                            Text(t("Эту программу установили для всех пользователей, и для её удаления нужен пароль администратора. Сначала отметьте ниже связанные файлы и перенесите их, затем перетащите программу в Корзину в Finder: macOS спросит пароль.",
+                                   "This app was installed for all users, so removing it needs an administrator password. First select and move its related files below, then drag the app to the Trash in Finder: macOS will ask for the password."))
+                                .font(NeoTheme.body(12)).foregroundStyle(NeoTheme.amber)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
                         HStack {
                             Spacer()
                             NeoButton(
-                                title: t("\(app.name) в Корзину", "Move \(app.name) to Trash"),
+                                title: app.needsAdministrator ? t("Выбранные файлы в Корзину", "Move selected files to Trash")
+                                    : t("\(app.name) в Корзину", "Move \(app.name) to Trash"),
                                 icon: .trash,
                                 variant: .danger,
-                                disabled: app.protected || app.isRunning || vm.isCleaning
+                                disabled: app.protected || app.isRunning || vm.isCleaning || (app.needsAdministrator && chosen.isEmpty)
                             ) {
                                 appPendingUninstall = app
                             }
@@ -241,9 +254,14 @@ struct UninstallerView: View {
                                     HStack(spacing: 10) {
                                         NeoCheckRow(title: art.path, showsTitle: false, isOn: Binding(get: { chosen.contains(art.path) }, set: {
                                             if $0 { chosen.insert(art.path) } else { chosen.remove(art.path) }
-                                        })).labelsHidden().disabled(art.identity == nil || app.isRunning || vm.isCleaning)
+                                        })).labelsHidden().disabled(art.needsAdministrator || art.identity == nil || app.isRunning || vm.isCleaning)
                                         VStack(alignment: .leading, spacing: 2) {
-                                            NeoTag(text: L10n.artifactKind(art.kind, lang: vm.language), color: NeoTheme.slate)
+                                            HStack(spacing: 6) {
+                                                NeoTag(text: L10n.artifactKind(art.kind, lang: vm.language), color: NeoTheme.slate)
+                                                if art.needsAdministrator {
+                                                    NeoTag(text: t("НУЖЕН ПАРОЛЬ, УДАЛИТЕ В FINDER", "NEEDS PASSWORD, REMOVE IN FINDER"), color: NeoTheme.amber)
+                                                }
+                                            }
                                             Text(art.path)
                                                 .font(NeoTheme.micro(10.5))
                                                 .foregroundStyle(NeoTheme.inkMuted)

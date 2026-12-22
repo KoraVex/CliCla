@@ -21,9 +21,10 @@ enum NeoTheme {
     static let surfaceHover = tone(0xFFF4BD, dark: 0x504729)
     static let ink = tone(0x1C293C, dark: 0xFBFBF9)
     static let inkMuted = tone(0x505568, dark: 0xCFD2DF)
-    static let border = Color.black
+    /// Lines around surfaces. Black on a dark window cannot be seen, so the dark theme draws them light.
+    static let border = tone(0x000000, dark: 0x9A9FB4)
     static let borderSubtle = tone(0xADAFBB, dark: 0x707483)
-    static let shadow = Color.black
+    static let shadow = tone(0x000000, dark: 0x4B4F60)
     static let cobalt = tone(0x432DD7, dark: 0xB8AEFF)
     static let phosphor = tone(0x08753B, dark: 0x76ECA7)
     static let amber = tone(0x944600, dark: 0xFFC162)
@@ -31,21 +32,36 @@ enum NeoTheme {
     static let teal = tone(0x00686C, dark: 0x69E7E4)
     static let slate = inkMuted
 
-    static func display(_ size: CGFloat) -> Font { .system(size: max(21, size), weight: .black) }
-    static func heading(_ size: CGFloat = 15) -> Font { .system(size: max(13, size), weight: .bold) }
+    /// Chosen in Settings. Views are rebuilt when it changes.
+    nonisolated(unsafe) static var textScale: CGFloat = 1
+
+    static func display(_ size: CGFloat) -> Font { .system(size: max(21, size) * textScale, weight: .black) }
+    static func heading(_ size: CGFloat = 15) -> Font { .system(size: max(13, size) * textScale, weight: .bold) }
     static func body(_ size: CGFloat = 13, weight: Font.Weight = .medium) -> Font {
-        .system(size: max(13, size), weight: weight)
+        .system(size: max(13, size) * textScale, weight: weight)
     }
-    static func label(_ size: CGFloat = 12) -> Font { .system(size: max(12, size), weight: .bold) }
-    static func micro(_ size: CGFloat = 11) -> Font {
-        .system(size: max(11, size), weight: .medium, design: .monospaced)
+    static func label(_ size: CGFloat = 12) -> Font { .system(size: max(12, size) * textScale, weight: .bold) }
+    static func micro(_ size: CGFloat = 12) -> Font {
+        .system(size: max(12, size) * textScale, weight: .medium, design: .monospaced)
+    }
+}
+
+enum TextSize: String, CaseIterable {
+    case regular, large, largest
+    static let key = "clicla.textSize.v1"
+    var scale: CGFloat {
+        switch self {
+        case .regular: 1
+        case .large: 1.12
+        case .largest: 1.25
+        }
     }
 }
 
 extension View {
     func outlined(_ fill: Color, depth: CGFloat = 4) -> some View {
         background(fill)
-            .overlay(Rectangle().strokeBorder(.black, lineWidth: 2).allowsHitTesting(false))
-            .background(Rectangle().fill(.black).offset(x: depth, y: depth))
+            .overlay(Rectangle().strokeBorder(NeoTheme.border, lineWidth: 2).allowsHitTesting(false))
+            .background(Rectangle().fill(NeoTheme.shadow).offset(x: depth, y: depth))
     }
 }

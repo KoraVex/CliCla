@@ -43,6 +43,7 @@ compute_app_hash() {
 
 echo "Building CliClaApp v${VERSION} (${ARCH}, release)..."
 swift build -c release --arch "$ARCH" --product CliClaApp
+swift build -c release --arch "$ARCH" --product clicla
 
 BIN_PATH="$ROOT_DIR/.build/release/CliClaApp"
 if [[ ! -x "$BIN_PATH" ]]; then
@@ -53,6 +54,10 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
 cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/CliClaApp"
 strip -x "$APP_DIR/Contents/MacOS/CliClaApp"
+# The terminal command travels with the app and has to be signed before it.
+mkdir -p "$APP_DIR/Contents/Helpers"
+cp "$(dirname "$BIN_PATH")/clicla" "$APP_DIR/Contents/Helpers/clicla"
+strip -x "$APP_DIR/Contents/Helpers/clicla"
 
 # Generate native AppIcon.icns
 ICONSET_DIR="$(mktemp -d "/tmp/clicla-iconset.XXXXXX")/AppIcon.iconset"
@@ -113,8 +118,10 @@ EOF
 xattr -cr "$APP_DIR"
 if [[ -z "$STAGE" && -n "${CLICLA_LOCAL_IDENTITY:-}" ]]; then
     [[ "$CLICLA_LOCAL_IDENTITY" =~ ^[a-fA-F0-9]{40}$ ]] || exit 1
+    /usr/bin/codesign --force --timestamp=none --identifier com.clicla.cli --sign "$CLICLA_LOCAL_IDENTITY" "$APP_DIR/Contents/Helpers/clicla"
     /usr/bin/codesign --force --timestamp=none --sign "$CLICLA_LOCAL_IDENTITY" "$APP_DIR"
 else
+    /usr/bin/codesign --force --identifier com.clicla.cli --sign - "$APP_DIR/Contents/Helpers/clicla"
     /usr/bin/codesign --force --sign - "$APP_DIR"
 fi
 codesign --verify --deep --strict "$APP_DIR"

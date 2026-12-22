@@ -35,6 +35,9 @@ swift run clicla payload-preview
 ./scripts/build-dmg.sh
 ```
 
+## Команда внутри приложения
+`build-app.sh` кладёт `clicla` в `Contents/Helpers` и подписывает её раньше приложения: иначе строгая проверка подписи не пройдёт. `sign-and-notarize.sh` повторяет это с Developer ID.
+
 ## Платформа
 Поддерживается только Apple silicon и macOS 14 или новее. `build-app.sh` всегда собирает `arm64`, `install-app.sh` отказывается работать на Intel, каталог Homebrew требует `arch: :arm64`.
 

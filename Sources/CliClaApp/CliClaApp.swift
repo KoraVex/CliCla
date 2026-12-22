@@ -48,7 +48,7 @@ struct CliClaMacApp: App {
                 if let report = vm.report {
                     Text("\(L10n.t("Свободно", "Free", lang: vm.language)): \(ByteFormat.string(report.metrics.availableBytes))")
                         .font(.headline.monospacedDigit())
-                    Text("\(L10n.t("Можно очистить", "Safe to clean (A)", lang: vm.language)): \(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true))")
+                    Text("\(L10n.t("Можно безопасно удалить", "Safe to clean", lang: vm.language)): \(ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true))")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
@@ -96,7 +96,7 @@ struct MainContentView: View {
         VStack(spacing: 0) {
             navigation
             detailContent
-                .id(vm.selectedSection)
+                .id("\(vm.selectedSection)-\(vm.textSize)")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             notices
             if vm.selectedSection.usesFindingsBar && vm.report != nil {
@@ -193,7 +193,7 @@ struct MainContentView: View {
                 .accessibilityLabel(t("Обновления", "Updates"))
             }
             .padding(.horizontal, 22).padding(.vertical, 12)
-            Rectangle().frame(height: 2).foregroundStyle(.black)
+            Rectangle().fill(NeoTheme.border).frame(height: 2)
             if let group, group.sections.count > 1 {
                 HStack(spacing: 5) {
                     ForEach(group.sections) { section in

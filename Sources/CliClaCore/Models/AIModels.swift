@@ -31,13 +31,28 @@ public enum AIProviderKind: String, Codable, Sendable, CaseIterable, Identifiabl
 
     public var defaultModel: String {
         switch self {
-        case .openAI: return "gpt-4o-mini"
-        case .anthropic: return "claude-haiku-4-5-20251001"
-        case .gemini: return "gemini-2.5-flash"
-        case .openRouter: return "google/gemini-2.5-flash"
+        case .openAI: return "gpt-6-luna"
+        case .anthropic: return "claude-haiku-5-5"
+        case .gemini: return "gemini-3.5-flash-lite"
+        case .openRouter: return "google/gemini-3.5-flash-lite"
         case .localEndpoint: return "qwen2.5:7b"
         }
     }
+}
+
+extension AIProviderKind {
+    /// Former defaults that the service has switched off or announced it will. Another model chosen by hand stays.
+    private var retiredModels: Set<String> {
+        switch self {
+        case .openAI: return ["gpt-4o-mini"]
+        case .anthropic: return ["claude-3-5-haiku-latest"]
+        case .gemini: return ["gemini-2.5-flash"]
+        case .openRouter: return ["google/gemini-2.5-flash"]
+        case .localEndpoint: return []
+        }
+    }
+
+    public func current(_ model: String) -> String { retiredModels.contains(model) ? defaultModel : model }
 }
 
 public struct AIConfig: Codable, Sendable, Equatable {

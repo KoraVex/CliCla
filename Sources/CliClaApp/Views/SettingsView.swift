@@ -29,6 +29,10 @@ struct SettingsView: View {
                         NeoPanel(title: t("ЯЗЫК ИНТЕРФЕЙСА", "INTERFACE LANGUAGE"), padding: 14) {
                             NeoSegments(options: AppLanguage.allCases.map { ($0, $0.displayName) }, selection: $vm.language)
                         }
+                        NeoPanel(title: t("РАЗМЕР ТЕКСТА", "TEXT SIZE"), padding: 14) {
+                            NeoSegments(options: [(TextSize.regular, t("Обычный", "Regular")), (.large, t("Крупный", "Large")),
+                                                  (.largest, t("Самый крупный", "Largest"))], selection: $vm.textSize)
+                        }
                         NeoPanel(title: t("СИСТЕМА, ПРАВИЛА И НАПОМИНАНИЯ", "SYSTEM, RULES & REMINDERS"), padding: 14) {
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack {

@@ -90,7 +90,7 @@ struct AIProviderClient: Sendable {
         case .anthropic:
             request.setValue(key, forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            body = ["model": model, "max_tokens": 8192, "system": prompt,
+            body = ["model": model, "max_tokens": 16384, "system": prompt,
                     "messages": [["role": "user", "content": json]]]
         case .gemini:
             request.setValue(key, forHTTPHeaderField: "x-goog-api-key")

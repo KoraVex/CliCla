@@ -23,7 +23,7 @@ struct DashboardView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 14) {
-                    NeoButton(title: t("Проверить кэши", "Scan caches"), icon: .search,
+                    NeoButton(title: t("Проверить только кэши", "Scan caches only"), icon: .search,
                               disabled: vm.isScanning || vm.isCleaning || vm.isAnalyzingAI) {
                         Task { await vm.runScan(cachesOnly: true) }
                     }
@@ -82,44 +82,66 @@ struct DashboardView: View {
                        "macOS will remove local Time Machine restore points. External backups will be kept.")) {
             Task { await vm.thinTimeMachineSnapshots() }
         }
+        .neoConfirm(t("Удалить содержимое Корзины навсегда?", "Permanently delete the Trash?"), isPresented: Binding(
+            get: { vm.pendingTrash != nil }, set: { if !$0 { vm.pendingTrash = nil } }),
+            confirm: t("Удалить навсегда", "Delete Permanently"), language: vm.language,
+            message: vm.pendingTrash.map(trashQuestion) ?? "") {
+            if let items = vm.pendingTrash { Task { await vm.emptyTrash(items) } }
+        }
+    }
+
+    private func trashQuestion(_ items: [TrashItem]) -> String {
+        let size = ByteFormat.string(items.reduce(0) { $0 + $1.bytes }, approximate: true)
+        let names = items.sorted { $0.bytes > $1.bytes }.prefix(5)
+            .map { "• " + ($0.path as NSString).lastPathComponent + " · " + ByteFormat.string($0.bytes) }.joined(separator: "\n")
+        return t("Объектов: \(items.count), \(size). Вернуть их будет нельзя. Корзины внешних дисков останутся. Объекты с репозиториями Git CliCla не удаляет.\n\nСамые крупные:\n",
+                 "Items: \(items.count), \(size). This cannot be undone. Trash on external disks stays. CliCla does not delete items with Git repositories.\n\nLargest:\n") + names
     }
 
     private var scanPanel: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(vm.report == nil ? t("ПРОВЕРКА ДИСКА", "DISK SCAN") : vm.cacheReport ? t("КЭШИ, КОТОРЫЕ МОЖНО УДАЛИТЬ", "CACHES YOU CAN REMOVE") : t("МОЖНО ОСВОБОДИТЬ", "YOU CAN FREE UP"))
-                    .font(NeoTheme.micro(12)).tracking(1.2)
-                Text(vm.isScanning ? t("Идёт проверка", "Scanning…") :
-                        vm.report == nil ? t("Что на диске?", "What's on disk?") :
-                        ByteFormat.string(vm.liveTotalReclaimableBytes, approximate: true))
-                    .font(NeoTheme.display(35)).lineLimit(1).minimumScaleFactor(0.7)
-                Text(vm.report == nil && !vm.isScanning
-                     ? t("Узнайте, что занимает место. Проверка не удаляет файлы.", "See what takes up space. Scanning keeps all your files intact.")
-                     : vm.statusMessage)
-                    .font(NeoTheme.body(14)).lineLimit(3).help(vm.statusMessage)
-                Spacer(minLength: 4)
-                HStack(spacing: 12) {
-                    if vm.isScanning {
-                        NeoSpinner()
-                        NeoButton(title: t("Отменить", "Cancel"), icon: .close) { vm.cancelActiveScan() }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(vm.report == nil ? t("ПРОВЕРКА ДИСКА", "DISK SCAN") : t("МОЖНО БЕЗОПАСНО УДАЛИТЬ", "SAFE TO REMOVE"))
+                        .font(NeoTheme.micro(12)).tracking(1.2)
+                    Text(vm.isScanning ? t("Идёт проверка", "Scanning…") :
+                            vm.report == nil ? t("Что на диске?", "What's on disk?") :
+                            ByteFormat.string(vm.liveSafeReclaimableBytes, approximate: true))
+                        .font(NeoTheme.display(35)).lineLimit(1).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
+                    Text(vm.report == nil && !vm.isScanning
+                         ? t("Узнайте, что занимает место. Проверка не удаляет файлы.", "See what takes up space. Scanning keeps all your files intact.")
+                         : vm.statusMessage)
+                        .font(NeoTheme.body(14)).lineLimit(3).help(vm.statusMessage)
+                    let review = vm.findings(for: .review).filter { !$0.isBlockedBySafety }.estimatedFootprint
+                    if vm.report != nil, !vm.isScanning, review > 0 {
+                        Text(t("Ещё \(ByteFormat.string(review, approximate: true)) требует вашей проверки.",
+                               "Another \(ByteFormat.string(review, approximate: true)) needs your review."))
+                            .font(NeoTheme.body(14)).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+                DriveArtwork()
+            }
+            // Below the picture: beside it the labels do not fit.
+            HStack(spacing: 12) {
+                if vm.isScanning {
+                    NeoSpinner()
+                    NeoButton(title: t("Отменить", "Cancel"), icon: .close) { vm.cancelActiveScan() }
+                } else {
+                    NeoButton(title: t("Проверить весь диск", "Scan whole disk"),
+                                icon: vm.report == nil ? .search : .refresh, variant: .primary, disabled: vm.isCleaning) {
+                        Task { await vm.runScan() }
+                    }
+                    if vm.liveSafeReclaimableBytes > 0 {
+                        NeoButton(title: t("Очистить безопасное", "Clean safe items"),
+                                    icon: .shieldCheck, variant: .safe, disabled: vm.isCleaning) {
+                            vm.triggerQuickSafeClean()
+                        }
                     } else {
-                        NeoButton(title: vm.report == nil || vm.cacheReport ? t("Сканировать диск", "Scan disk") : t("Повторить", "Rescan"),
-                                    icon: vm.report == nil ? .search : .refresh, variant: .primary, disabled: vm.isCleaning) {
-                            Task { await vm.runScan() }
-                        }
-                        if vm.liveSafeReclaimableBytes > 0 {
-                            NeoButton(title: t("Очистить безопасное", "Clean safe items"),
-                                        icon: .shieldCheck, variant: .safe, disabled: vm.isCleaning) {
-                                vm.triggerQuickSafeClean()
-                            }
-                        } else {
-                            Text("⌘R").font(NeoTheme.label(13))
-                        }
+                        Text("⌘R").font(NeoTheme.label(13))
                     }
                 }
             }
-            Spacer(minLength: 0)
-            DriveArtwork()
         }
         .foregroundStyle(.white)
         .padding(24)
@@ -145,7 +167,7 @@ struct DashboardView: View {
                     .overlay(alignment: .leading) {
                         Rectangle().fill(NeoTheme.yellow).frame(width: proxy.size.width * used)
                     }
-                    .overlay(Rectangle().strokeBorder(.black, lineWidth: 2))
+                    .overlay(Rectangle().strokeBorder(NeoTheme.border, lineWidth: 2))
             }.frame(height: 20)
             HStack {
                 Text(t("Занято", "Used"))
@@ -212,6 +234,13 @@ struct DashboardView: View {
             Spacer()
             NeoButton(title: t("Корзина", "Trash") + " · " + (vm.trashSizeBytes == 0 ? t("0 Б", "0 B") : ByteFormat.string(vm.trashSizeBytes)),
                         icon: .trash, compact: true) { vm.revealTrash() }
+                .help(t("Открыть Корзину в Finder", "Open the Trash in Finder"))
+            if vm.trashSizeBytes > 0 {
+                NeoButton(title: t("Очистить…", "Empty…"), compact: true, disabled: vm.isCleaning || vm.isScanning) {
+                    Task { await vm.requestEmptyTrash() }
+                }
+                .accessibilityLabel(t("Очистить Корзину", "Empty Trash"))
+            }
         }.font(NeoTheme.body()).foregroundStyle(NeoTheme.inkMuted)
     }
 
@@ -302,16 +331,9 @@ struct DashboardView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            if let receipt = r.receipt {
+                            if r.receipt != nil {
                                 NeoButton(title: t("Восстановить", "Restore"), compact: true) {
-                                    do {
-                                        try receipt.restore()
-                                        vm.lastCleanupResults.removeAll { $0.id == r.id }
-                                        vm.statusMessage = t("Восстановлено. Обновите результаты.", "Restored. Rescan to update results.")
-                                        Task { await vm.refreshTrashSize() }
-                                    } catch {
-                                        vm.errorBanner = error.localizedDescription
-                                    }
+                                    Task { await vm.restore(r) }
                                 }
                                 .disabled(vm.isCleaning || vm.isScanning)
                                 .accessibilityLabel(t("Восстановить ", "Restore ") + (r.path as NSString).lastPathComponent)

@@ -9,7 +9,8 @@ import Darwin
 /// - `LaunchdAdapter` (`launchctl bootout` + Trash plist)
 public final class ActionExecutor: Sendable {
     private let safetyGuard: SafetyGuard
-    private let auditLogger: AuditLogger
+    let auditLogger: AuditLogger
+    public let trashHistory: TrashHistory
     private let ignoreStore: IgnoreListStore
 
     public init(
@@ -19,6 +20,7 @@ public final class ActionExecutor: Sendable {
     ) {
         self.safetyGuard = safetyGuard
         self.auditLogger = auditLogger
+        self.trashHistory = TrashHistory(auditLogPath: auditLogger.logFilePath)
         self.ignoreStore = ignoreStore
     }
 
@@ -34,6 +36,7 @@ public final class ActionExecutor: Sendable {
     func execute(findings: [Finding], dryRun: Bool, approvals: Set<String>? = nil,
                  snapshot: () -> ContextEnricher.OpenFilesSnapshot) async -> [CleanupItemResult] {
         var results: [CleanupItemResult] = []
+        var moved: [TrashRecord] = []
         let metrics = SystemMetricsCollector()
         for raw in findings {
             var finding = safetyGuard.enforce(on: raw)
@@ -56,12 +59,14 @@ public final class ActionExecutor: Sendable {
                 dryRun: dryRun, succeeded: outcome.0, estimatedBytes: outcome.0 ? finding.estimatedBytes : 0,
                 message: outcome.1, observedDelta: delta)
             result.receipt = receipt
+            if let receipt { moved.append(TrashRecord(bytes: finding.estimatedBytes, receipt: receipt)) }
             results.append(result)
             await auditLogger.record(AuditEntry(dryRun: dryRun, path: finding.path,
                 actionDescription: finding.action.displayName, risk: finding.risk, source: finding.source,
                 estimatedBytes: result.estimatedBytes, succeeded: result.succeeded, message: result.message,
                 observedDelta: delta))
         }
+        await trashHistory.record(moved)
         return results
     }
 
@@ -151,18 +156,7 @@ public final class ActionExecutor: Sendable {
         guard stillMatches(finding) else { return (false, "Путь изменился.") }
         switch finding.action {
         case .moveToTrash:
-            let parent = FileIdentity(path: (finding.path as NSString).deletingLastPathComponent)
-            var moved: NSURL?
-            guard stillMatches(finding) else { return (false, "Путь изменился.") }
-            do {
-                try FileManager.default.trashItem(at: URL(fileURLWithPath: finding.path), resultingItemURL: &moved)
-                if let path = moved?.path, let parent, let expected = finding.scannedIdentity {
-                    receipt = TrashReceipt(original: finding.path, trashed: path, expected: expected, parent: parent)
-                }
-                return (true, "Перемещено в Корзину.")
-            } catch {
-                return (false, error.localizedDescription)
-            }
+            return trash(finding, receipt: &receipt)
         case .directUnlink:
             guard let expected = finding.scannedIdentity else { return (false, "Путь изменился.") }
             let (ok, error) = DirectUnlink.remove(finding.path, expected: expected)
@@ -184,13 +178,19 @@ public final class ActionExecutor: Sendable {
             let unloaded = LaunchAgentsManager.unload(label)
             guard unloaded.ok else { return (false, "Ошибка launchctl bootout: \(unloaded.error.prefix(200))") }
             guard stillMatches(finding) else { return (false, "После выгрузки агента путь изменился.") }
-            return trash(plistPath)
+            return trash(finding, receipt: &receipt)
         }
     }
 
-    private func trash(_ path: String) -> (Bool, String) {
+    private func trash(_ finding: Finding, receipt: inout TrashReceipt?) -> (Bool, String) {
+        let parent = FileIdentity(path: (finding.path as NSString).deletingLastPathComponent)
+        var moved: NSURL?
+        guard stillMatches(finding) else { return (false, "Путь изменился.") }
         do {
-            try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+            try FileManager.default.trashItem(at: URL(fileURLWithPath: finding.path), resultingItemURL: &moved)
+            if let path = moved?.path, let parent, let expected = finding.scannedIdentity {
+                receipt = TrashReceipt(original: finding.path, trashed: path, expected: expected, parent: parent)
+            }
             return (true, "Перемещено в Корзину.")
         } catch {
             return (false, "Ошибка переноса в Корзину: \(error.localizedDescription)")
