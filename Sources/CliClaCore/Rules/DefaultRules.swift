@@ -94,20 +94,18 @@ public enum DefaultRules {
             relativePath: ".cache/puppeteer",
             displayName: "Кэш браузеров Puppeteer",
             category: "AI и Dev кэши",
-            risk: .safe,
+            risk: .review,
             explanation: "Скачанные бинарники Chromium для Puppeteer.",
-            consequence: "Автоматически перекачаются при следующем запуске Puppeteer.",
-            preferDirectUnlink: true
+            consequence: "Скрипты на Puppeteer не запустятся до команды `npx puppeteer browsers install`."
         ),
         CleanupRule(
             id: "cache.playwright",
             relativePath: "Library/Caches/ms-playwright",
             displayName: "Кэш браузеров Playwright",
             category: "AI и Dev кэши",
-            risk: .safe,
+            risk: .review,
             explanation: "Скачанные браузеры Chromium/WebKit/Firefox для Playwright.",
-            consequence: "Перекачаются командой `playwright install` при необходимости.",
-            preferDirectUnlink: true
+            consequence: "Тесты не запустятся до команды `npx playwright install`."
         ),
         CleanupRule(
             id: "cache.huggingface",

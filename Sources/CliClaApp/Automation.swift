@@ -186,7 +186,7 @@ struct AutomationView: View {
                 if active.days == 0 { Text(t("Расписание выключено", "Schedule off")).bold() }
                 if active.days > 0 {
                     Text(t("Следующая проверка", "Next check") + " · " + active.last.addingTimeInterval(Double(active.days)*86400).formatted())
-                    ForEach(active.paths.sorted(), id: \.self) { Text($0).font(.caption) }
+                    ForEach(active.paths.sorted(), id: \.self) { Text($0).font(NeoTheme.micro(11)) }
                 }
                 Picker(t("Интервал", "Interval"), selection: $days) {
 
@@ -194,20 +194,20 @@ struct AutomationView: View {
                 }.pickerStyle(.segmented)
                 Text(t("Только графические кэши и кэши скомпилированного кода закрытых приложений после 7 дней без изменений. Неизвестные файлы блокируют перенос всей папки.", "Only graphics and compiled code caches of closed apps after 7 idle days. Unknown files block the entire folder."))
                 HStack {
-                    Button(t("Предпросмотр", "Preview")) {
+                    NeoButton(title: t("Предпросмотр", "Preview"), compact: true) {
                         chosen.removeAll()
                         Task {
                             didPreview = await vm.tickSchedule(preview: true)
                         }
                     }.disabled(vm.isScanning || vm.isCleaning || vm.isAnalyzingAI || vm.scheduleBusy)
-                    Button(t("Симуляция", "Dry run")) {
+                    NeoButton(title: t("Симуляция", "Dry run"), compact: true) {
                         let draft = chosen
                         Task { await vm.tickSchedule(trial: draft) }
                     }.disabled(!didPreview || vm.scheduleBusy || vm.isCleaning || vm.isScanning)
-                    Button(t("Сохранить…", "Save…")) { confirm = true }
+                    NeoButton(title: t("Сохранить…", "Save…"), compact: true) { confirm = true }
                         .disabled(!didPreview || vm.scheduleBusy || days == 0 || !chosen.isSubset(of: Set(vm.schedulePreview.map(\.path))))
                     if active.days > 0 {
-                        Button(t("Отключить", "Disable")) {
+                        NeoButton(title: t("Отключить", "Disable"), compact: true) {
                             CacheSchedule.current = CacheSchedule()
                             needsReview = false
                             days = 1
@@ -215,39 +215,37 @@ struct AutomationView: View {
                             chosen.removeAll()
                         }
                     }
-                    if vm.scheduleBusy { ProgressView().controlSize(.small) }
+                    if vm.scheduleBusy { NeoSpinner() }
                 }
                 if !vm.scheduleStatus.isEmpty {
-                    Text(t("Последний запуск · ", "Last run · ") + vm.scheduleStatus).font(.caption)
+                    Text(t("Последний запуск · ", "Last run · ") + vm.scheduleStatus).font(NeoTheme.micro(11))
                 }
-                if didPreview { Text(vm.schedulePreviewStatus).font(.caption) }
+                if didPreview { Text(vm.schedulePreviewStatus).font(NeoTheme.micro(11)) }
                 if didPreview && vm.schedulePreview.isEmpty {
-                    Text(t("Нет подходящих кэшей группы A для выбора. Можно сохранить проверку без очистки.", "No eligible group A caches to choose. You can save a scan-only schedule.")).font(.caption)
+                    Text(t("Нет подходящих кэшей группы A для выбора. Можно сохранить проверку без очистки.", "No eligible group A caches to choose. You can save a scan-only schedule.")).font(NeoTheme.micro(11))
                 }
                 ForEach(vm.schedulePreview) { item in
-                    Toggle(item.displayName + " · " + ByteFormat.string(item.estimatedBytes), isOn: Binding(get: { chosen.contains(item.path) }, set: {
+                    NeoCheckRow(title: item.displayName + " · " + ByteFormat.string(item.estimatedBytes), isOn: Binding(get: { chosen.contains(item.path) }, set: {
                         if $0 { chosen.insert(item.path) } else { chosen.remove(item.path) }
                     }))
                     .help(item.path)
                     .disabled(vm.scheduleBusy || !didPreview)
-                    Text(reason(item.path)).font(.caption).foregroundStyle(.secondary)
+                    Text(reason(item.path)).font(NeoTheme.micro(11)).foregroundStyle(NeoTheme.inkMuted)
                 }
             }
         }
-        .alert(t("Заменить расписание?", "Replace schedule?"), isPresented: $confirm) {
-            Button(t("Отмена", "Cancel"), role: .cancel) {}
-            Button(chosen.isEmpty ? t("Сохранить проверку", "Save scan") : t("Разрешить перенос", "Allow moves")) {
-                CacheSchedule.current = CacheSchedule(days: days, paths: chosen)
-                needsReview = false
-            }
-        } message: {
-            Text(t("Интервал в днях", "Days") + " · \(days)\n" + (chosen.isEmpty ? t("Только проверка", "Scan only") :
-                t("Автоматически переносить в Корзину только эти папки", "Automatically trash only these folders") + "\n" + chosen.sorted().joined(separator: "\n")))
+        .neoConfirm(t("Заменить расписание?", "Replace schedule?"), isPresented: $confirm,
+            confirm: chosen.isEmpty ? t("Сохранить проверку", "Save scan") : t("Разрешить перенос", "Allow moves"),
+            glyph: .ledger, danger: false, language: vm.language,
+            message: t("Интервал в днях", "Days") + " · \(days)\n" + (chosen.isEmpty ? t("Только проверка", "Scan only") :
+                t("Автоматически переносить в Корзину только эти папки", "Automatically trash only these folders") + "\n" + chosen.sorted().joined(separator: "\n"))) {
+            CacheSchedule.current = CacheSchedule(days: days, paths: chosen)
+            needsReview = false
         }
         NeoPanel(title: t("FINDER И ОСТАТКИ", "FINDER & LEFTOVERS"), padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(t("В Finder выберите файл, папку или приложение → Службы → Проверить в CliCla. Можно перетащить объект в окно.", "In Finder select a file, folder or app → Services → Проверить в CliCla, or drop it into this window."))
-                Toggle(t("Запоминать идентификаторы приложений для проверки остатков каждые 15 минут", "Remember app IDs to check for leftovers every 15 minutes"), isOn: $watch)
+                NeoCheckRow(title: t("Запоминать идентификаторы приложений для проверки остатков каждые 15 минут", "Remember app IDs to check for leftovers every 15 minutes"), isOn: $watch)
                     .onChange(of: watch) { _, value in
                         if value { Task { await vm.tickSchedule(inventoryOnly: true) } }
                         else {
@@ -258,7 +256,7 @@ struct AutomationView: View {
                 if watch {
                     Text(t("Возможные остатки · только просмотр", "Possible leftovers · read only") + " · \(vm.leftoverPaths.count)")
                     ForEach(vm.leftoverPaths, id: \.self) { path in
-                        Button(path) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                        NeoButton(title: path, compact: true) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                     }
                 }
             }

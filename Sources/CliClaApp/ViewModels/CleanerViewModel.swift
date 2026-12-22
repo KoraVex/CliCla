@@ -149,6 +149,11 @@ public final class CleanerViewModel {
     public var spaceLensPath: String = NSHomeDirectory()
     public var spaceLensEntries: [SpaceLensEntry] = []
     public var isScanningSpaceLens: Bool = false
+    /// Items gathered on the map from any number of folders. Never contains both a folder and its contents.
+    private(set) var lensBasket: [SpaceLensEntry] = []
+    private var lensCache: [String: [SpaceLensEntry]] = [:]
+    private var lensToken: ScanCancellationToken?
+    let similar = SimilarModel()
     public var duplicateGroups: [DuplicateGroup] = []
     public var isScanningDuplicates: Bool = false
     public var extendedDuplicates = false
@@ -836,17 +841,42 @@ public final class CleanerViewModel {
         isCleaning = false
     }
 
-    public func inspectSpaceLens(path: String) async {
-        guard !isScanningSpaceLens else { return }
-        isScanningSpaceLens = true
+    /// Visited folders open at once. A nested folder shows its known contents while the full scan runs.
+    public func inspectSpaceLens(path: String, refresh: Bool = false) async {
+        lensToken?.cancel()
+        if !refresh, let known = lensCache[path] {
+            lensToken = nil
+            spaceLensPath = path
+            spaceLensEntries = known
+            isScanningSpaceLens = false
+            return
+        }
+        let token = ScanCancellationToken()
+        lensToken = token
+        if path != spaceLensPath { spaceLensEntries = lensPreview(path) }
         spaceLensPath = path
+        isScanningSpaceLens = true
         let lens = self.spaceLensScanner
         let disk = orchestrator.scanner
         let entries = await Task.detached(priority: .userInitiated) {
-            lens.inspectDirectory(path: path, scanner: disk)
+            lens.inspectDirectory(path: path, scanner: disk, cancellationToken: token)
         }.value
-        self.spaceLensEntries = entries
-        self.isScanningSpaceLens = false
+        guard lensToken === token, !token.isCancelled else { return }
+        lensToken = nil
+        lensCache[path] = entries
+        spaceLensEntries = entries
+        isScanningSpaceLens = false
+    }
+
+    /// Every finished scan already knows two more levels, so moving up or down starts with real contents.
+    private func lensPreview(_ path: String) -> [SpaceLensEntry] {
+        for entries in lensCache.values {
+            for first in entries where path == first.path || path.hasPrefix(first.path + "/") {
+                if first.path == path { return first.children }
+                if let second = first.children.first(where: { $0.path == path }) { return second.children }
+            }
+        }
+        return []
     }
 
     public func spaceLensGoUp() {
@@ -855,17 +885,60 @@ public final class CleanerViewModel {
         Task { await inspectSpaceLens(path: parent) }
     }
 
-    public func trashSpaceLensEntry(_ entry: SpaceLensEntry) async {
-        guard !isCleaning else { return }
-        isCleaning = true
-        let finding = spaceLensScanner.buildRemovalFinding(for: entry)
-        let results = await orchestrator.executor.execute(findings: [finding], dryRun: false)
-        self.lastCleanupResults = results
-        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        if results.first?.succeeded == true {
-            spaceLensEntries.removeAll { $0.id == entry.id }
+    func toggleBasket(_ entry: SpaceLensEntry) {
+        if lensBasket.contains(where: { $0.path == entry.path }) {
+            lensBasket.removeAll { $0.path == entry.path }
+            return
         }
+        lensBasket.removeAll { $0.path.hasPrefix(entry.path + "/") || entry.path.hasPrefix($0.path + "/") }
+        lensBasket.append(entry)
+    }
+
+    func clearBasket() { lensBasket = [] }
+
+    func trashLensItems(_ entries: [SpaceLensEntry]) async {
+        guard !isCleaning, !entries.isEmpty else { return }
+        isCleaning = true
+        let targets = entries.map { spaceLensScanner.buildRemovalFinding(for: $0) }
+        let results = await orchestrator.executor.execute(findings: targets, dryRun: false)
+        await finishManualTrash(results)
+        let removed = Set(results.filter(\.succeeded).map(\.path))
+        lensBasket.removeAll { removed.contains($0.path) }
         isCleaning = false
+        guard !removed.isEmpty else { return }
+        lensCache = [:]
+        spaceLensEntries.removeAll { removed.contains($0.path) }
+        await inspectSpaceLens(path: spaceLensPath, refresh: true)
+    }
+
+    func trashSimilar() async {
+        let items = similar.selectedItems
+        guard !isCleaning, !items.isEmpty, exclusionsReady() else { return }
+        isCleaning = true
+        defer { isCleaning = false }
+        let groups = similar.groups
+        let paths = Set(items.map(\.id))
+        guard await Task.detached(operation: { SimilarScan.canRemove(paths, from: groups) }).value else {
+            errorBanner = L10n.t("Файлы изменились после сравнения. Запустите поиск ещё раз.",
+                                 "Files changed since the comparison. Run it again.", lang: language)
+            return
+        }
+        let results = await orchestrator.executor.execute(findings: items.map {
+            Finding.manualTrash(path: $0.id, name: $0.url.lastPathComponent, category: "Похожие файлы", bytes: $0.bytes,
+                                explanation: "Выбрано вручную среди похожих файлов.", identity: $0.identity)
+        }, dryRun: false)
+        await finishManualTrash(results)
+        similar.forget(Set(results.filter(\.succeeded).map(\.path)))
+    }
+
+    /// Manual screens have no result list of their own, so a refusal must be visible.
+    private func finishManualTrash(_ results: [CleanupItemResult]) async {
+        lastCleanupResults = results
+        auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        await refreshTrashSize()
+        let failed = results.filter { !$0.succeeded }
+        errorBanner = failed.isEmpty ? nil : L10n.t("Не перенесено: \(failed.count). ", "Not moved: \(failed.count). ", lang: language)
+            + (failed.first?.message ?? "")
     }
 
     public func scanDuplicates() async {

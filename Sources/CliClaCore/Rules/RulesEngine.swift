@@ -69,6 +69,7 @@ public final class RulesEngine: Sendable {
             return (rule, (home as NSString).appendingPathComponent(rule.relativePath))
         }
         if (includeCompiler || cachesOnly), home == NSHomeDirectory(), let compiler = CacheCatalog.compilerCache() { targets.append(compiler) }
+        if includeCompiler || cachesOnly, home == NSHomeDirectory() { targets += MetalShaderCache.discover() }
         let jobs = targets
         DispatchQueue.concurrentPerform(iterations: jobs.count) { idx in
             let (rule, fullPath) = jobs[idx]

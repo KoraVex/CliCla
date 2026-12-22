@@ -169,6 +169,16 @@ public final class DiskScanner: Sendable {
         parent == "/" ? "/" + name : parent + "/" + name
     }
 
+    /// Walks up instead of comparing every pair: Space Lens requests thousands of nested roots.
+    private func nested(_ path: String, in roots: Set<String>) -> Bool {
+        var parent = path
+        while parent != "/", !parent.isEmpty {
+            parent = (parent as NSString).deletingLastPathComponent
+            if roots.contains(parent) { return true }
+        }
+        return false
+    }
+
     private func excluded(_ path: String, options: Options) -> Bool {
         options.excludedPrefixes.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
@@ -194,7 +204,7 @@ public final class DiskScanner: Sendable {
         for root in requested {
             if cancellationToken?.isCancelled == true { break }
             if excluded(root, options: options) { continue }
-            if requested.contains(where: { $0 != root && root.hasPrefix($0 == "/" ? "/" : $0 + "/") }) { continue }
+            if nested(root, in: requested) { continue }
             let buffer = UnsafeMutableRawPointer.allocate(byteCount: Self.bufferSize, alignment: 8)
             defer { buffer.deallocate() }
             results.totals.errors += enumerate(root, buffer: buffer, token: cancellationToken) { entry, dev in
@@ -234,7 +244,8 @@ public final class DiskScanner: Sendable {
                 let child = childPath(job.path, entry.name)
                 guard !excluded(child, options: options) else { return }
                 if measure.children.count < 12 { measure.children.append(entry.name) }
-                if entry.isDirectory || expose {
+                // A small file would never be reported. Do not allocate a branch for each of them.
+                if entry.isDirectory || (expose && entry.allocatedBytes >= options.minTopLevelBytes) {
                     subjobs.append(Job(path: child, entry: entry, dev: dev))
                 } else {
                     measure.observe(entry.name)

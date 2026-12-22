@@ -101,6 +101,12 @@ public final class ActionExecutor: Sendable {
                 return "Структура кэша Go изменилась. Повторите проверку."
             }
         }
+        if finding.source == .deterministicRule, MetalShaderCache.owner(of: finding.path) != nil,
+           finding.path.contains("/var/folders/") {
+            guard finding.action == .moveToTrash, MetalShaderCache.ready(finding.path) else {
+                return "Программа запущена или формат кэша изменился. Закройте её и повторите проверку."
+            }
+        }
         if finding.path == NSHomeDirectory() + "/" + CacheCatalog.safari {
             guard CacheCatalog.browserReady(finding.path) else {
                 return "Safari открыт или кэш изменился. Повторите проверку."

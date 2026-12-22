@@ -32,6 +32,15 @@ public struct FileIdentity: Codable, Sendable, Hashable {
 }
 
 extension Finding {
+    /// A file the user picked by hand. Always Risk B, always the Trash, never preselected.
+    public static func manualTrash(path: String, name: String, category: String, bytes: Int64,
+                                   explanation: String, identity: FileIdentity?) -> Finding {
+        Finding(path: path, displayName: name, category: category, estimatedBytes: bytes, risk: .review,
+                source: .deterministicRule, explanation: explanation,
+                consequence: "Будет перенесено в Корзину (можно восстановить).",
+                action: .moveToTrash, isSelected: false).matchingSnapshot(identity)
+    }
+
     /// Specialized scanners and AI can produce a finding long after the inventory.
     /// Never adopt a replacement found by the later Finding initializer.
     func matchingSnapshot(_ identity: FileIdentity?) -> Finding {

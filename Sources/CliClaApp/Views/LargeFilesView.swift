@@ -166,8 +166,7 @@ struct LargeFilesView: View {
             )
 
             if items.isEmpty && vm.isScanningLargeFiles {
-                ProgressView(t("Поиск…", "Searching…"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NeoLoading(title: t("Поиск…", "Searching…"))
             } else if items.isEmpty {
                 NeoEmptyState(
                     glyph: .fileHeavy,
@@ -260,51 +259,26 @@ struct LargeFilesView: View {
                 await vm.scanLargeFiles()
             }
         }
-        .alert(t("Убрать загрузку с Mac?", "Remove download from Mac?"), isPresented: Binding(
-            get: { pendingEviction != nil }, set: { if !$0 { pendingEviction = nil } }
-        ), presenting: pendingEviction) { record in
-            Button(t("Отмена", "Cancel"), role: .cancel) {}
-            Button(t("Убрать загрузку", "Remove download"), role: .destructive) {
-                Task { await vm.evictICloudFile(record) }
-            }
-        } message: { record in
-            Text(record.path + "\n" + t("Файл останется в iCloud. Для повторной загрузки потребуется интернет.", "The file stays in iCloud. Downloading it again requires internet access."))
+        .neoConfirm(t("Убрать загрузку с Mac?", "Remove download from Mac?"), isPresented: Binding(
+            get: { pendingEviction != nil }, set: { if !$0 { pendingEviction = nil } }),
+            confirm: t("Убрать загрузку", "Remove download"), glyph: .cloudUp, danger: false, language: vm.language,
+            message: (pendingEviction?.path ?? "") + "\n" + t("Файл останется в iCloud. Для повторной загрузки потребуется интернет.", "The file stays in iCloud. Downloading it again requires internet access.")) {
+            if let record = pendingEviction { Task { await vm.evictICloudFile(record) } }
         }
-        .alert(t("Перенести файл в Корзину?", "Move file to Trash?"), isPresented: Binding(
-            get: { filePendingTrash != nil },
-            set: { if !$0 { filePendingTrash = nil } }
-        )) {
-            Button(t("Отмена", "Cancel"), role: .cancel) { filePendingTrash = nil }
-            if let rec = filePendingTrash {
-                Button(
-                    t("В Корзину (\(ByteFormat.string(rec.allocatedBytes)))", "Move to Trash (\(ByteFormat.string(rec.allocatedBytes)))"),
-                    role: .destructive
-                ) {
-                    Task {
-                        await vm.trashLargeFile(rec)
-                        filePendingTrash = nil
-                    }
-                }
-            }
-        } message: {
-            if let rec = filePendingTrash {
-                Text(t(
-                    "Файл \(rec.name) будет перенесён в Корзину (можно восстановить).",
-                    "File \(rec.name) will be moved to Trash (recoverable)."
-                ))
-            }
+        .neoConfirm(t("Перенести файл в Корзину?", "Move file to Trash?"), isPresented: Binding(
+            get: { filePendingTrash != nil }, set: { if !$0 { filePendingTrash = nil } }),
+            confirm: t("В Корзину", "Move to Trash") + " (\(ByteFormat.string(filePendingTrash?.allocatedBytes ?? 0)))",
+            language: vm.language, message: filePendingTrash?.path ?? "") {
+            if let rec = filePendingTrash { Task { await vm.trashLargeFile(rec) } }
         }
-        .alert(t("Перенести выбранные файлы в Корзину?", "Move selected files to Trash?"), isPresented: $showConfirmBatchTrash) {
-            Button(t("Отмена", "Cancel"), role: .cancel) {}
-            Button(t("В Корзину (\(selectedIDs.count))", "Move to Trash (\(selectedIDs.count))"), role: .destructive) {
-                let batch = items.filter { selectedIDs.contains($0.id) }
-                Task {
-                    await vm.trashLargeFiles(batch)
-                    selectedIDs.removeAll()
-                }
+        .neoConfirm(t("Перенести выбранные файлы в Корзину?", "Move selected files to Trash?"), isPresented: $showConfirmBatchTrash,
+            confirm: t("В Корзину", "Move to Trash") + " (\(selectedIDs.count))", language: vm.language,
+            message: t("Файлы можно вернуть из Корзины.", "You can restore files from Trash.")) {
+            let batch = items.filter { selectedIDs.contains($0.id) }
+            Task {
+                await vm.trashLargeFiles(batch)
+                selectedIDs.removeAll()
             }
-        } message: {
-            Text(t("Выбранные файлы будут перенесены в Корзину (можно восстановить).", "Selected files will be moved to Trash (recoverable)."))
         }
     }
 }

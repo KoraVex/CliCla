@@ -23,7 +23,7 @@ struct InsightButton: View {
     let action: () -> Void
     var body: some View {
         let label = L10n.t("Объяснить с ИИ", "Explain with AI", lang: language)
-        Button(action: action) { Image(systemName: "sparkles").frame(width: 22, height: 22) }
+        NeoButton(title: "", icon: .spark, compact: true, action: action)
             .help(label).accessibilityLabel(label)
     }
 }
@@ -90,35 +90,37 @@ struct FileInsightView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
-                Label(t("Что это за объект?", "What is this item?"), systemImage: "sparkles").font(.title2.bold())
+                NeoIcon(glyph: .spark, size: 20, color: .black).frame(width: 40, height: 40).outlined(NeoTheme.lilac, depth: 3)
+                Text(t("Что это за объект?", "What is this item?")).font(NeoTheme.display(21)).padding(.leading, 5)
                 Spacer()
-                Button(t("Готово", "Done")) { dismiss() }.keyboardShortcut(.cancelAction)
+                NeoButton(title: t("Готово", "Done"), compact: true) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text((question.path as NSString).abbreviatingWithTildeInPath).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
             Divider()
             if let facts {
-                Text((facts.directory ? t("Папка", "Folder") : ByteFormat.string(facts.bytes)) + " · " + facts.modified.formatted()).foregroundStyle(.secondary)
-                Text(advice(facts)).font(.headline)
+                Text((facts.directory ? t("Папка", "Folder") : ByteFormat.string(facts.bytes)) + " · " + facts.modified.formatted()).foregroundStyle(NeoTheme.inkMuted)
+                Text(advice(facts)).font(NeoTheme.heading(15))
                 if facts.directory && !facts.sample.isEmpty {
-                    Text(t("Типы внутри", "Sampled types") + " · " + sampleLabel(facts.sample)).font(.caption).lineLimit(2)
+                    Text(t("Типы внутри", "Sampled types") + " · " + sampleLabel(facts.sample)).font(NeoTheme.micro(11)).lineLimit(2)
                 }
                 if let rule = question.finding { Text(rule.explanation + " " + rule.consequence).lineLimit(5) }
                 if !busy {
-                    Text(topic != nil && topic != "unknown" ? t("Версия локальной модели", "On-device estimate") : t("По типу объекта", "By item type")).font(.caption.bold())
+                    Text(topic != nil && topic != "unknown" ? t("Версия локальной модели", "On-device estimate") : t("По типу объекта", "By item type")).font(NeoTheme.label(12))
                     Text(detail(facts.project ? "project" : (topic == nil || topic == "unknown" ? facts.kind : topic!)))
                 }
                 if facts.canReadText && LocalFileInsight.available && !busy && !withText {
-                    Button(t("Уточнить по тексту на Mac", "Refine using text on Mac")) { withText = true; attempt += 1 }
+                    NeoButton(title: t("Уточнить по тексту на Mac", "Refine using text on Mac"), compact: true) { withText = true; attempt += 1 }
                     Text(facts.isPDF ? t("CliCla откроет PDF на Mac и передаст локальной модели до 1 200 символов первой страницы.", "CliCla opens the PDF locally and sends up to 1,200 first-page characters to the on-device model.") :
-                         t("Только по этой кнопке модель прочтёт до 1 200 символов в начале файла.", "Only this button shares up to 1,200 initial characters with the on-device model.")).font(.caption)
+                         t("Только по этой кнопке модель прочтёт до 1 200 символов в начале файла.", "Only this button shares up to 1,200 initial characters with the on-device model.")).font(NeoTheme.micro(11))
                 }
             }
-            if busy { ProgressView(t("Проверяю на Mac…", "Checking on Mac…")).controlSize(.small) }
-            if !message.isEmpty { Text(message).font(.callout) }
+            if busy { NeoLoading(title: t("Проверяю на Mac…", "Checking on Mac…")).frame(height: 70) }
+            if !message.isEmpty { Text(message).font(NeoTheme.body(12)) }
             Divider()
-            Label(t("Без облака и удаления. Выбор файлов не меняется.", "No cloud, deletion or selection changes."), systemImage: "lock.shield").font(.caption)
+            Label(t("Без облака и удаления. Выбор файлов не меняется.", "No cloud, deletion or selection changes."), systemImage: "lock.shield").font(NeoTheme.micro(11))
         }
         .padding(24).frame(width: 540).fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(NeoTheme.ink).neoSheet()
         .task(id: attempt) { await analyze() }
     }
 

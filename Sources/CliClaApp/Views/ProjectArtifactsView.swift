@@ -114,8 +114,7 @@ struct ProjectArtifactsView: View {
             )
 
             if items.isEmpty && vm.isScanningProjects {
-                ProgressView(t("Поиск…", "Searching…"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NeoLoading(title: t("Поиск…", "Searching…"))
             } else if items.isEmpty {
                 NeoEmptyState(
                     glyph: .hammer,
@@ -201,41 +200,24 @@ struct ProjectArtifactsView: View {
                 await vm.scanProjectArtifacts()
             }
         }
-        .alert(t("Удалить папку сборки в Корзину?", "Move build folder to Trash?"), isPresented: Binding(
-            get: { artifactPendingTrash != nil },
-            set: { if !$0 { artifactPendingTrash = nil } }
-        )) {
-            Button(t("Отмена", "Cancel"), role: .cancel) { artifactPendingTrash = nil }
-            if let rec = artifactPendingTrash {
-                Button(
-                    t("В Корзину (\(ByteFormat.string(rec.allocatedBytes)))", "Move to Trash (\(ByteFormat.string(rec.allocatedBytes)))"),
-                    role: .destructive
-                ) {
-                    Task {
-                        await vm.trashProjectArtifact(rec)
-                        artifactPendingTrash = nil
-                    }
-                }
-            }
-        } message: {
-            if let rec = artifactPendingTrash {
-                Text(t(
-                    "\(rec.projectName)/\(rec.artifactName) (\(rec.ecosystem)) будет перенесена в Корзину. Проверьте локальные изменения и возможность восстановления.",
-                    "\(rec.projectName)/\(rec.artifactName) (\(rec.ecosystem)) will be moved to Trash. Check local edits and whether dependencies can be restored."
-                ))
+        .neoConfirm(t("Перенести папку сборки в Корзину?", "Move build folder to Trash?"), isPresented: Binding(
+            get: { artifactPendingTrash != nil }, set: { if !$0 { artifactPendingTrash = nil } }),
+            confirm: t("В Корзину", "Move to Trash") + " (\(ByteFormat.string(artifactPendingTrash?.allocatedBytes ?? 0)))",
+            language: vm.language,
+            message: artifactPendingTrash.map { "\($0.projectName)/\($0.artifactName) (\($0.ecosystem))\n" + restoreNote } ?? "") {
+            if let rec = artifactPendingTrash { Task { await vm.trashProjectArtifact(rec) } }
+        }
+        .neoConfirm(t("Перенести папки сборок в Корзину?", "Move build folders to Trash?"), isPresented: $showConfirmBatchTrash,
+            confirm: t("В Корзину", "Move to Trash") + " (\(selectedIDs.count))", language: vm.language, message: restoreNote) {
+            let batch = items.filter { !$0.isProtected && selectedIDs.contains($0.id) }
+            Task {
+                await vm.trashProjectArtifacts(batch)
+                selectedIDs.removeAll()
             }
         }
-        .alert(t("Перенести выбранные папки сборок в Корзину?", "Move selected build folders to Trash?"), isPresented: $showConfirmBatchTrash) {
-            Button(t("Отмена", "Cancel"), role: .cancel) {}
-            Button(t("В Корзину (\(selectedIDs.count))", "Move to Trash (\(selectedIDs.count))"), role: .destructive) {
-                let batch = items.filter { !$0.isProtected && selectedIDs.contains($0.id) }
-                Task {
-                    await vm.trashProjectArtifacts(batch)
-                    selectedIDs.removeAll()
-                }
-            }
-        } message: {
-            Text(t("Проверьте локальные изменения и возможность восстановления зависимостей.", "Check local edits and whether dependencies can be restored."))
-        }
+    }
+
+    private var restoreNote: String {
+        t("Проверьте локальные изменения и возможность восстановить зависимости.", "Check local edits and whether dependencies can be restored.")
     }
 }

@@ -112,26 +112,14 @@ struct LaunchAgentsView: View {
                 await vm.refreshLaunchAgents()
             }
         }
-        .alert(t("Выгрузить LaunchAgent?", "Unload LaunchAgent?"), isPresented: Binding(
-            get: { agentPendingRemoval != nil },
-            set: { if !$0 { agentPendingRemoval = nil } }
-        )) {
-            Button(t("Отмена", "Cancel"), role: .cancel) { agentPendingRemoval = nil }
-            if let agent = agentPendingRemoval {
-                Button(t("Выгрузить и в Корзину", "Unload & Move to Trash"), role: .destructive) {
-                    Task {
-                        await vm.removeLaunchAgent(agent)
-                        agentPendingRemoval = nil
-                    }
-                }
-            }
-        } message: {
-            if let agent = agentPendingRemoval {
-                Text(t(
-                    "Будет выполнено `launchctl bootout` для \(agent.label), а файл .plist перенесён в Корзину.",
-                    "`launchctl bootout` will run for \(agent.label) and its .plist file will be moved to Trash."
-                ))
-            }
+        .neoConfirm(t("Выгрузить агент автозапуска?", "Unload launch agent?"), isPresented: Binding(
+            get: { agentPendingRemoval != nil }, set: { if !$0 { agentPendingRemoval = nil } }),
+            confirm: t("Выгрузить и в Корзину", "Unload & Move to Trash"), language: vm.language,
+            message: agentPendingRemoval.map { agent in
+                t("Будет выполнено `launchctl bootout` для \(agent.label), а файл .plist перенесён в Корзину.",
+                  "`launchctl bootout` will run for \(agent.label) and its .plist file will be moved to Trash.")
+            } ?? "") {
+            if let agent = agentPendingRemoval { Task { await vm.removeLaunchAgent(agent) } }
         }
     }
 }

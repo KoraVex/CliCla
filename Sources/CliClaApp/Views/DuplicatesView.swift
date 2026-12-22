@@ -24,7 +24,7 @@ struct DuplicatesView: View {
                 .disabled(vm.isScanningDuplicates || vm.isCleaning)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18).padding(.top, 12)
-            if similar { SimilarFilesView(language: vm.language) } else { exact }
+            if similar { SimilarFilesView(vm: vm) } else { exact }
         }
     }
 
@@ -58,13 +58,14 @@ struct DuplicatesView: View {
             }
 
             HStack {
-                Toggle(t("Вся домашняя папка", "Entire home folder"), isOn: $vm.extendedDuplicates)
+                NeoToggle(label: t("Вся домашняя папка", "Entire home folder"), isOn: $vm.extendedDuplicates)
                     .disabled(vm.isScanningDuplicates || vm.isCleaning)
                     .onChange(of: vm.extendedDuplicates) { _, _ in
                         vm.duplicateGroups = []
                         vm.completedDuplicateScan = false
                         selectedPaths.removeAll()
                     }
+                Text(t("Вся домашняя папка", "Entire home folder")).font(NeoTheme.body(13)).accessibilityHidden(true)
                 Spacer()
                 Text(vm.extendedDuplicates
                      ? t("Включая кэши и пакеты · только просмотр", "Includes caches and packages · read only")
@@ -119,8 +120,7 @@ struct DuplicatesView: View {
             }
 
             if vm.duplicateGroups.isEmpty && vm.isScanningDuplicates {
-                ProgressView(t("Поиск…", "Searching…"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NeoLoading(title: t("Поиск…", "Searching…"))
             } else if vm.duplicateGroups.isEmpty {
                 NeoEmptyState(
                     glyph: .duplicates,
@@ -202,19 +202,14 @@ struct DuplicatesView: View {
                 }
             }
         }
-        .alert(t("Перенести выбранные дубликаты в Корзину?", "Move selected duplicates to Trash?"), isPresented: $showConfirmBatchTrash) {
-            Button(t("Отмена", "Cancel"), role: .cancel) {}
-            Button(t("В Корзину (\(selectedItems.count))", "Move to Trash (\(selectedItems.count))"), role: .destructive) {
-                Task {
-                    await vm.trashDuplicates(selectedItems)
-                    selectedPaths.removeAll()
-                }
+        .neoConfirm(t("Перенести копии в Корзину?", "Move copies to Trash?"), isPresented: $showConfirmBatchTrash,
+            confirm: t("В Корзину", "Move to Trash") + " (\(selectedItems.count))", language: vm.language,
+            message: t("Выбрано \(ByteFormat.string(selectedBytes)). В каждой группе останется одна проверенная копия. Файлы можно вернуть из Корзины.",
+                       "Selected \(ByteFormat.string(selectedBytes)). One verified copy stays in every group. You can restore files from Trash.")) {
+            Task {
+                await vm.trashDuplicates(selectedItems)
+                selectedPaths.removeAll()
             }
-        } message: {
-            Text(t(
-                "Выбранные копии (\(ByteFormat.string(selectedBytes))) будут перенесены в Корзину (можно восстановить).",
-                "Selected copies (\(ByteFormat.string(selectedBytes))) will be moved to Trash (recoverable)."
-            ))
         }
     }
 }

@@ -29,8 +29,8 @@ final class CleanupConfirmationTests: XCTestCase {
                                                  language: .ru, cancel: {}, confirm: {})
             let view = NSHostingView(rootView: sheet)
             let size = view.fittingSize
-            XCTAssertEqual(size.width, 520)
-            XCTAssertLessThan(size.height, 520)
+            XCTAssertEqual(size.width, 544)
+            XCTAssertLessThan(size.height, 544)
             heights.append(size.height)
         }
         XCTAssertLessThan(heights[0], heights[1])

@@ -217,6 +217,23 @@ struct NeoCheckbox: View {
     }
 }
 
+/// Checkbox bound to a value, with an optional visible title.
+struct NeoCheckRow: View {
+    let title: String
+    var showsTitle = true
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 9) {
+            NeoCheckbox(label: title, isChecked: isOn) { isOn.toggle() }
+            if showsTitle {
+                Text(title).font(NeoTheme.body(13)).fixedSize(horizontal: false, vertical: true)
+                    .onTapGesture { isOn.toggle() }.accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 // MARK: - Neo Tag / Status Chip
 struct NeoTag: View {
     let text: String

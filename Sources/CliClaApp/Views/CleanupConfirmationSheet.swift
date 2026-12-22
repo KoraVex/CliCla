@@ -76,8 +76,7 @@ struct CleanupConfirmationSheet: View {
         }
         .frame(width: 520)
         .foregroundStyle(NeoTheme.ink)
-        .background(NeoTheme.surface)
-        .presentationBackground(NeoTheme.surface)
+        .neoSheet()
     }
 
     private var sectionList: some View {

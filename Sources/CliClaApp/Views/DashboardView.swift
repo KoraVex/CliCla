@@ -26,9 +26,9 @@ struct DashboardView: View {
                               disabled: vm.isScanning || vm.isCleaning || vm.isAnalyzingAI) {
                         Task { await vm.runScan(cachesOnly: true) }
                     }
-                    Button { vm.chooseFileToExplain() } label: {
-                        Label(t("Объяснить с ИИ", "Explain with AI"), systemImage: "sparkles")
-                    }.controlSize(.large).disabled(vm.isCleaning)
+                    NeoButton(title: t("Объяснить с ИИ", "Explain with AI"), icon: .spark, disabled: vm.isCleaning) {
+                        vm.chooseFileToExplain()
+                    }
                     Text(t("Быстрый режим выбирает группу A. Полный аудит сохраняет ваш выбор правил. Удаление после подтверждения.",
                            "Quick scan selects group A. Full scan respects your saved selection rules. Removal requires confirmation."))
                         .font(NeoTheme.body(13)).fixedSize(horizontal: false, vertical: true)
@@ -41,7 +41,7 @@ struct DashboardView: View {
                             .foregroundStyle(NeoTheme.crimson)
                         if !vm.scanDiagnostics.isEmpty {
                             DisclosureGroup(t("Диагностика на этом Mac · до 50 примеров", "Local diagnostics · up to 50 samples")) {
-                                Text(vm.scanDiagnostics.joined(separator: "\n")).font(.caption.monospaced())
+                                Text(vm.scanDiagnostics.joined(separator: "\n")).font(NeoTheme.micro(11))
                                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
@@ -75,14 +75,11 @@ struct DashboardView: View {
         .task {
             capacity = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey])
         }
-        .alert(t("Проредить локальные снимки?", "Thin local snapshots?"), isPresented: $confirmThinning) {
-            Button(t("Отмена", "Cancel"), role: .cancel) {}
-            Button(t("Проредить", "Thin snapshots"), role: .destructive) {
-                Task { await vm.thinTimeMachineSnapshots() }
-            }
-        } message: {
-            Text(t("macOS удалит часть локальных точек восстановления Time Machine. Внешние копии сохранятся.",
-                   "macOS will remove local Time Machine restore points. External backups will be kept."))
+        .neoConfirm(t("Проредить локальные снимки?", "Thin local snapshots?"), isPresented: $confirmThinning,
+            confirm: t("Проредить", "Thin snapshots"), glyph: .ledger, language: vm.language,
+            message: t("macOS удалит часть локальных точек восстановления Time Machine. Внешние копии сохранятся.",
+                       "macOS will remove local Time Machine restore points. External backups will be kept.")) {
+            Task { await vm.thinTimeMachineSnapshots() }
         }
     }
 
@@ -102,7 +99,7 @@ struct DashboardView: View {
                 Spacer(minLength: 4)
                 HStack(spacing: 12) {
                     if vm.isScanning {
-                        ProgressView().controlSize(.small).colorScheme(.dark)
+                        NeoSpinner()
                         NeoButton(title: t("Отменить", "Cancel"), icon: .close) { vm.cancelActiveScan() }
                     } else {
                         NeoButton(title: vm.report == nil || vm.cacheReport ? t("Сканировать диск", "Scan disk") : t("Повторить", "Rescan"),
@@ -296,7 +293,7 @@ struct DashboardView: View {
                             }
                             Spacer()
                             if let receipt = r.receipt {
-                                Button(t("Восстановить", "Restore")) {
+                                NeoButton(title: t("Восстановить", "Restore"), compact: true) {
                                     do {
                                         try receipt.restore()
                                         vm.lastCleanupResults.removeAll { $0.id == r.id }

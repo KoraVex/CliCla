@@ -30,6 +30,8 @@ enum NeoGlyph: String, CaseIterable, Sendable {
     case check
     case cloudUp
     case eyeSlash
+    case spark
+    case basket
 
     var symbol: String {
         switch self {
@@ -62,6 +64,8 @@ enum NeoGlyph: String, CaseIterable, Sendable {
         case .check: "checkmark"
         case .cloudUp: "icloud.and.arrow.up.fill"
         case .eyeSlash: "eye.slash.fill"
+        case .spark: "sparkles"
+        case .basket: "tray.and.arrow.down.fill"
         }
     }
 }

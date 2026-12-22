@@ -132,20 +132,20 @@ struct SettingsView: View {
                                 secureRow(t("API-ключ", "API Key"), placeholder: t("Не нужен для Ollama/LM Studio", "Not needed for Ollama/LM Studio"), text: $vm.aiConfig.apiKey)
 
                                 HStack {
-                                    Button(t("Сохранить в Связке ключей", "Save to Keychain")) {
+                                    NeoButton(title: t("Сохранить в Связке ключей", "Save to Keychain"), compact: true) {
                                         do {
                                             try AIKeychain.save(vm.aiConfig)
                                             vm.aiFeedback = t("Ключ сохранён.", "Key saved.")
                                         } catch { vm.aiFeedback = error.localizedDescription }
                                     }
                                     .disabled(vm.aiConfig.apiKey.isEmpty)
-                                    Button(t("Загрузить", "Load")) {
+                                    NeoButton(title: t("Загрузить", "Load"), compact: true) {
                                         do {
                                             vm.aiConfig.apiKey = try AIKeychain.load(vm.aiConfig.provider)
                                             vm.aiFeedback = t("Ключ загружен.", "Key loaded.")
                                         } catch { vm.aiFeedback = error.localizedDescription }
                                     }
-                                    Button(t("Забыть ключ", "Forget key")) {
+                                    NeoButton(title: t("Забыть ключ", "Forget key"), compact: true) {
                                         do {
                                             try AIKeychain.delete(vm.aiConfig.provider)
                                             vm.aiConfig.apiKey = ""

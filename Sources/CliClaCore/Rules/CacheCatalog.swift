@@ -62,12 +62,6 @@ enum CacheCatalog {
         }
         add("Library/Caches/node-gyp", "Node.js · node-gyp", "Заголовки для сборки нативных модулей.",
             consequence: "Для следующей сборки может потребоваться интернет и доступ к нужной версии Node.js.")
-        for app in ["Nukero", "VPNGuard"] {
-            for leaf in ["build-tools", "third_party"] {
-                add("Library/Caches/\(app)/\(leaf)", "\(app) · \(leaf)", "Инструменты или зависимости сборки. Проверьте происхождение и локальные правки.",
-                    risk: .review, consequence: "Убедитесь, что зависимости можно восстановить, а сборки завершены.")
-            }
-        }
         add("Library/Caches/com.google.GeminiMacOS/Updates", "Gemini · обновления",
             "Пакеты установщика и служебные данные обновления.", risk: .personal,
             consequence: "Завершите обновление в Gemini. Автоматическая очистка недоступна.")
@@ -109,14 +103,20 @@ enum CacheCatalog {
         }
     }
 
-    // This is the only rule outside the home directory. Never accept its path from JSON.
-    static func compilerCache() -> (CleanupRule, String)? {
+    // Compiler and GPU caches are the only rules outside the home directory. Never accept their paths from JSON.
+    static func userCacheDirectory() -> String? {
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         let count = confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count)
         guard count > 0, count <= buffer.count,
               let base = buffer.withUnsafeBufferPointer({ String(validatingCString: $0.baseAddress!) }),
               base.hasPrefix("/var/folders/") || base.hasPrefix("/private/var/folders/") else { return nil }
-        let path = (base.hasPrefix("/var/") ? "/private" : "") + (base as NSString).appendingPathComponent("clang/ModuleCache")
+        let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
+        return trimmed.hasPrefix("/private/") ? trimmed : "/private" + trimmed
+    }
+
+    static func compilerCache() -> (CleanupRule, String)? {
+        guard let base = userCacheDirectory() else { return nil }
+        let path = base + "/clang/ModuleCache"
         var st = stat()
         guard isDirectory(path), lstat(path, &st) == 0, st.st_uid == getuid() else { return nil }
         return (CleanupRule(id: "clang.modules", relativePath: "clang/ModuleCache",

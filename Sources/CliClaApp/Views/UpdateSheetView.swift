@@ -195,7 +195,7 @@ struct UpdateSheetView: View {
         }
         .padding(20)
         .frame(width: 720, height: 530)
-        .background(NeoTheme.surface)
+        .neoSheet()
         .task {
             await vm.checkLocalRepoUpdate()
         }

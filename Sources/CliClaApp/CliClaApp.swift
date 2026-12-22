@@ -195,7 +195,7 @@ struct MainContentView: View {
             }
             if vm.isScanning && vm.selectedSection != .overview {
                 HStack {
-                    ProgressView().controlSize(.small)
+                    NeoSpinner()
                     Text(vm.statusMessage).lineLimit(1)
                     Spacer()
                     NeoButton(title: t("Отменить", "Cancel"), compact: true) { vm.cancelActiveScan() }

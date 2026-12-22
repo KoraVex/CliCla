@@ -1,15 +1,13 @@
-import SwiftUI
+import AppKit
 import CliClaCore
+import SwiftUI
 
 struct SimilarFilesView: View {
-    let language: AppLanguage
-    @State private var folder: URL?
-    @State private var result: SimilarScan.Result?
-    @State private var request = 0
-    @State private var running = false
-    @State private var failed = false
+    @Bindable var vm: CleanerViewModel
+    @State private var confirming = false
+    private var model: SimilarModel { vm.similar }
 
-    private func t(_ ru: String, _ en: String) -> String { L10n.t(ru, en, lang: language) }
+    private func t(_ ru: String, _ en: String) -> String { L10n.t(ru, en, lang: vm.language) }
 
     private func choose() {
         let panel = NSOpenPanel()
@@ -20,83 +18,203 @@ struct SimilarFilesView: View {
         panel.prompt = t("Сравнить", "Compare")
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            result = nil
-            failed = false
-            folder = url
-            request += 1
-            running = true
+            model.start(url)
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             NeoPageHeader(glyph: .duplicates, title: t("Похожие файлы", "Similar files"),
-                subtitle: t("Снимки и версии текстов · локально · только просмотр", "Photos and text versions · on device · read only"),
-                metric: result.map { t("Пар ", "Pairs ") + String($0.pairs.count) }, accent: NeoTheme.cobalt) {
-                NeoButton(title: running ? t("Отменить", "Cancel") : t("Выбрать папку", "Choose folder"),
-                          icon: .folder, variant: .primary, compact: true) {
-                    if running { running = false; folder = nil; request += 1 } else { choose() }
+                subtitle: t("Серии снимков, пережатые копии и версии текстов. Сравнение идёт на этом Mac.",
+                            "Photo bursts, recompressed copies and text versions. Compared on this Mac."),
+                metric: model.groups.isEmpty ? nil : "\(model.groups.count) · " + ByteFormat.string(model.groups.reduce(0) { $0 + $1.extraBytes }),
+                accent: NeoTheme.cobalt) {
+                if model.running {
+                    NeoButton(title: t("Отменить", "Cancel"), icon: .close, compact: true) { model.cancel() }
+                } else {
+                    NeoButton(title: t("Выбрать папку", "Choose folder"), icon: .folder, variant: .primary,
+                              compact: true, disabled: vm.isCleaning) { choose() }
                 }
             }
-            if running {
-                ProgressView(t("Сравнение файлов…", "Comparing files…")).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let result {
-                ScrollView {
-                    LazyVStack(spacing: 14) {
-                        NeoPanel(title: folder?.lastPathComponent, badge: t("Файлов ", "Files ") + String(result.files), accent: NeoTheme.cobalt) {
-                            Text(t("Сходство по цветам и расположению деталей или общим фразам. Точные копии исключены. Пропущено: ", "Similarity by color and layout or common phrases. Exact copies excluded. Skipped: ") + String(result.skipped) +
-                                (result.limited ? t(" · Достигнут лимит. Выберите папку поменьше.", " · Limit reached. Choose a smaller folder.") : ""))
-                                .font(NeoTheme.micro(11)).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        if result.pairs.isEmpty {
-                            Text(t("Похожих пар не найдено", "No similar pairs found")).font(NeoTheme.heading(15))
-                        }
-                        ForEach(result.pairs.indices, id: \.self) { i in
-                            let pair = result.pairs[i]
-                            NeoPanel(title: t("Сходство ", "Similarity ") + String(pair.score) + "%",
-                                     badge: pair.left.preview == nil ? t("ТЕКСТ", "TEXT") : t("СНИМКИ", "IMAGES"),
-                                     accent: NeoTheme.phosphor) {
-                                HStack(spacing: 16) {
-                                    card(pair.left)
-                                    Rectangle().fill(NeoTheme.borderSubtle).frame(width: 1)
-                                    card(pair.right)
-                                }
-                            }
-                        }
-                    }.padding(18)
-                }
+            if model.running {
+                NeoLoading(title: model.verifying ? t("Проверяю совпадения…", "Verifying matches…") : t("Сравниваю файлы…", "Comparing files…"),
+                           detail: model.total > 0 ? "\(model.done) / \(model.total)" : (model.folder?.lastPathComponent ?? ""),
+                           fraction: model.total > 0 ? Double(model.done) / Double(model.total) : nil)
+            } else if let result = model.result, !result.groups.isEmpty {
+                list(result)
+                if !model.selected.isEmpty { bar }
             } else {
-                NeoEmptyState(glyph: .duplicates,
-                    title: failed ? t("Папка недоступна", "Folder unavailable") : t("Сравнить версии", "Compare versions"),
-                    description: failed ? t("Выберите локальную папку внутри домашней. Проверьте доступ и список исключений.", "Choose a local folder inside your home. Check access and exclusions.") :
-                        t("Выберите папку внутри домашней. JPG, PNG, HEIC и WebP до 24 МБ, TXT и Markdown до 256 КиБ от 20 слов. До 1 200 файлов и 100 пар. Содержимое остаётся на Mac.", "Choose a folder inside your home. JPG, PNG, HEIC and WebP up to 24 MB, TXT and Markdown up to 256 KiB from 20 words. Up to 1,200 files and 100 pairs. Contents stay on this Mac."))
+                empty
             }
         }
-        .task(id: request) {
-            guard running, let folder else { return }
-            let worker = Task.detached(priority: .userInitiated) { try SimilarScan.run(folder) }
-            do {
-                let report = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
-                if !Task.isCancelled { result = report }
-            } catch {
-                if !Task.isCancelled { failed = true }
-            }
-            if !Task.isCancelled { running = false; if failed { self.folder = nil } }
+        .neoConfirm(t("Перенести в Корзину?", "Move to Trash?"), isPresented: $confirming,
+                    confirm: t("В Корзину (\(model.selected.count))", "Move to Trash (\(model.selected.count))"),
+                    language: vm.language,
+                    message: t("Файлы похожи, но не одинаковы. В каждой группе останется хотя бы один. Из Корзины их можно вернуть.\n\n",
+                               "These files are similar, not identical. At least one stays in every group. You can restore them from Trash.\n\n")
+                        + model.selectedItems.map(\.url.lastPathComponent).joined(separator: "\n")) {
+            Task { await vm.trashSimilar() }
         }
     }
 
-    private func card(_ item: SimilarScan.Item) -> some View {
-        VStack(spacing: 7) {
-            if let cg = item.preview {
-                Image(decorative: cg, scale: 1).resizable().scaledToFit().frame(height: 110)
+    private var bar: some View {
+        let bytes = model.selectedItems.reduce(Int64(0)) { $0 + $1.bytes }
+        return NeoActionBar(title: t("Выбрано: \(model.selected.count)", "Selected: \(model.selected.count)"),
+                            detail: ByteFormat.string(bytes)) {
+            NeoButton(title: t("Снять выбор", "Clear"), compact: true) { model.clear() }
+            NeoButton(title: t("В Корзину", "Move to Trash"), icon: .trash, variant: .danger, compact: true,
+                      disabled: vm.isCleaning) { confirming = true }
+        }
+    }
+
+    private func list(_ result: SimilarScan.Result) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                Text(summary(result)).font(NeoTheme.micro(11)).foregroundStyle(NeoTheme.inkMuted)
+                ForEach(result.groups) { group in
+                    NeoPanel(title: group.items[0].url.lastPathComponent,
+                             badge: badge(group), accent: NeoTheme.phosphor) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if group.kind == .photo {
+                                ScrollView(.horizontal, showsIndicators: group.items.count > 5) {
+                                    LazyHStack(alignment: .top, spacing: 12) {
+                                        ForEach(group.items) { photo($0, in: group) }
+                                    }.padding(.bottom, 4)
+                                }.frame(height: 216)
+                            } else {
+                                ForEach(group.items) { text($0, in: group) }
+                            }
+                            HStack {
+                                Text(note(group)).font(NeoTheme.micro(11)).foregroundStyle(NeoTheme.inkMuted)
+                                Spacer()
+                                if !group.copies.isEmpty {
+                                    NeoButton(title: t("Выбрать копии (\(group.copies.count))", "Select copies (\(group.copies.count))"),
+                                              icon: .check, compact: true) { model.selectCopies(group) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }.padding(18)
+        }
+    }
+
+    private func badge(_ group: SimilarScan.Group) -> String {
+        if group.kind == .text { return t("версии текста · от ", "text versions · from ") + "\(group.score)%" }
+        if group.copies.count == group.items.count - 1 { return t("копии одного снимка", "copies of one picture") }
+        return t("похожи, есть отличия", "similar, not identical")
+    }
+
+    private func note(_ group: SimilarScan.Group) -> String {
+        if group.kind == .text { return t("Тексты различаются. Сравните их перед удалением.", "The texts differ. Compare them before removing.") }
+        if group.copies.isEmpty { return t("Откройте снимки перед удалением: детали могут отличаться.", "Open the pictures before removing: details may differ.") }
+        let bytes = group.items.filter { group.copies.contains($0.id) }.reduce(Int64(0)) { $0 + $1.bytes }
+        return t("Копии: ", "Copies: ") + ByteFormat.string(bytes)
+    }
+
+    private func summary(_ result: SimilarScan.Result) -> String {
+        (model.folder?.lastPathComponent ?? "") + t(" · проверено ", " · checked ") + "\(result.files)"
+            + (result.skipped > 0 ? t(" · пропущено ", " · skipped ") + "\(result.skipped)" : "")
+            + (result.limited ? t(" · показана часть папки, достигнут предел", " · partial result, limit reached") : "")
+    }
+
+    private var empty: some View {
+        let finished = model.result != nil
+        return VStack(spacing: 0) {
+            NeoEmptyState(glyph: model.failed ? .lock : .duplicates,
+                title: model.failed ? t("Папка недоступна", "Folder unavailable")
+                    : finished ? t("Похожих файлов нет", "No similar files") : t("Где искать похожие файлы?", "Where to look?"),
+                description: model.failed
+                    ? t("Выберите папку внутри домашней и проверьте доступ и список исключений.", "Choose a folder inside your home, then check access and exclusions.")
+                    : finished ? model.result.map(summary) ?? ""
+                    : t("JPG, PNG, HEIC, WebP, TIFF, TXT и Markdown, до 10 000 файлов. Ничего не выбирается без вас.",
+                        "JPG, PNG, HEIC, WebP, TIFF, TXT and Markdown, up to 10,000 files. Nothing is selected for you."))
+                .frame(maxHeight: 210)
+            HStack(spacing: 12) {
+                ForEach([("Pictures", t("Изображения", "Pictures")), ("Downloads", t("Загрузки", "Downloads")),
+                         ("Desktop", t("Рабочий стол", "Desktop"))], id: \.0) { folder, title in
+                    NeoButton(title: title, icon: .folder) {
+                        model.start(URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(folder))
+                    }
+                }
             }
-            Text(item.url.lastPathComponent).font(NeoTheme.heading(13)).lineLimit(1).truncationMode(.middle)
-            Text(item.details + " · " + ByteFormat.string(item.bytes)).font(NeoTheme.micro(11))
-            Text(item.url.deletingLastPathComponent().lastPathComponent).font(NeoTheme.micro(10)).foregroundStyle(NeoTheme.inkMuted).lineLimit(1)
-            NeoButton(title: "Finder", icon: .folder, compact: true) {
-                guard FileIdentity(path: item.url.path) == item.identity else { return }
-                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func caption(_ item: SimilarScan.Item) -> String {
+        (item.kind == .photo ? "\(item.width) × \(item.height) · " : "") + ByteFormat.string(item.bytes)
+    }
+
+    private func photo(_ item: SimilarScan.Item, in group: SimilarScan.Group) -> some View {
+        let chosen = model.selected.contains(item.id)
+        let best = item.id == group.items[0].id
+        return VStack(alignment: .leading, spacing: 5) {
+            Button { model.toggle(item, in: group) } label: {
+                Thumbnail(url: item.url).frame(width: 168, height: 122).clipped()
+                    .overlay { if chosen { NeoTheme.violet.opacity(0.35) } }
+                    .overlay(Rectangle().strokeBorder(chosen ? NeoTheme.violet : NeoTheme.border, lineWidth: chosen ? 4 : 2))
+                    .contentShape(Rectangle())
             }
-        }.frame(maxWidth: .infinity).help(item.url.path)
+            .buttonStyle(.plain).accessibilityHidden(true)
+            .overlay(alignment: .topLeading) {
+                NeoCheckbox(label: item.url.lastPathComponent, isChecked: chosen) { model.toggle(item, in: group) }.padding(7)
+            }
+            .overlay(alignment: .topTrailing) { if best { keepBadge(group).padding(7) } }
+            Text(item.url.lastPathComponent).font(NeoTheme.body(12, weight: .bold)).lineLimit(1).truncationMode(.middle)
+            Text(caption(item)).font(NeoTheme.micro(10.5)).foregroundStyle(NeoTheme.inkMuted).lineLimit(1)
+            HStack(spacing: 7) { tools(item) }
+        }
+        .frame(width: 168).help(item.url.path)
+    }
+
+    private func text(_ item: SimilarScan.Item, in group: SimilarScan.Group) -> some View {
+        let chosen = model.selected.contains(item.id)
+        return NeoRowCard(accentBar: item.id == group.items[0].id ? NeoTheme.phosphor : NeoTheme.slate, isSelected: chosen) {
+            HStack(spacing: 10) {
+                NeoCheckbox(label: item.url.lastPathComponent, isChecked: chosen) { model.toggle(item, in: group) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.url.lastPathComponent).font(NeoTheme.heading(13)).lineLimit(1)
+                    Text(item.modified.formatted(.dateTime.day().month().year().hour().minute().locale(vm.language.locale)) + " · " + caption(item))
+                        .font(NeoTheme.micro(11)).foregroundStyle(NeoTheme.inkMuted)
+                }
+                Spacer()
+                if item.id == group.items[0].id { keepBadge(group) }
+                tools(item)
+            }
+        }.help(item.url.path)
+    }
+
+    private func keepBadge(_ group: SimilarScan.Group) -> some View {
+        Text(group.kind == .text ? t("Новее", "Newer") : t("Крупнее", "Largest")).font(NeoTheme.label(11)).foregroundStyle(.black)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(NeoTheme.mint).overlay(Rectangle().strokeBorder(.black, lineWidth: 1.5))
+    }
+
+    @ViewBuilder private func tools(_ item: SimilarScan.Item) -> some View {
+        NeoButton(title: "", icon: .eye, compact: true) { vm.quickLook(path: item.id) }
+            .help(t("Быстрый просмотр", "Quick Look"))
+        NeoButton(title: "", icon: .folder, compact: true) {
+            guard FileIdentity(path: item.id) == item.identity else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+        }.help(t("Показать в Finder", "Reveal in Finder"))
+    }
+}
+
+/// Decoded only while visible. The scan itself keeps no images in memory.
+private struct Thumbnail: View {
+    let url: URL
+    @State private var image: CGImage?
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(NeoTheme.surfaceInset)
+            if let image { Image(decorative: image, scale: 2).resizable().scaledToFill() }
+        }
+        .task(id: url) {
+            let url = url
+            image = await Task.detached(priority: .utility) {
+                CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { SimilarScan.thumbnail($0, 380) }
+            }.value
+        }
     }
 }

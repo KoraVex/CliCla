@@ -53,6 +53,6 @@ struct PayloadInspectorSheet: View {
         }
         .padding(20)
         .frame(minWidth: 660, minHeight: 480)
-        .background(NeoTheme.surface)
+        .neoSheet()
     }
 }

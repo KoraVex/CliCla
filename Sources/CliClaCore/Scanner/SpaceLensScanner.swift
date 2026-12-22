@@ -9,6 +9,8 @@ public struct SpaceLensEntry: Identifiable, Sendable, Hashable {
     public let fileCount: Int
     public let isDirectory: Bool
     public let shareOfParent: Double
+    /// Largest contents known from the same pass. Empty for files, packages and the deepest level.
+    public let children: [SpaceLensEntry]
 
     public init(
         path: String,
@@ -16,7 +18,8 @@ public struct SpaceLensEntry: Identifiable, Sendable, Hashable {
         allocatedBytes: Int64,
         fileCount: Int,
         isDirectory: Bool,
-        shareOfParent: Double
+        shareOfParent: Double,
+        children: [SpaceLensEntry] = []
     ) {
         self.scannedIdentity = FileIdentity(path: path)
         self.path = path
@@ -25,6 +28,7 @@ public struct SpaceLensEntry: Identifiable, Sendable, Hashable {
         self.fileCount = fileCount
         self.isDirectory = isDirectory
         self.shareOfParent = shareOfParent
+        self.children = children
     }
 }
 
@@ -33,24 +37,59 @@ public struct SpaceLensEntry: Identifiable, Sendable, Hashable {
 public final class SpaceLensScanner: Sendable {
     public init() {}
 
+    /// One pass measures the folder and two levels below it, so the map can show nesting
+    /// and entering a tile needs no wait.
     public func inspectDirectory(
         path: String,
         scanner: DiskScanner = DiskScanner(),
-        minBytes: Int64 = 1024 * 1024
+        minBytes: Int64 = 1024 * 1024,
+        levels: Int = 2,
+        cancellationToken: ScanCancellationToken? = nil
     ) -> [SpaceLensEntry] {
-        let expanded = (path as NSString).expandingTildeInPath
-        let options = DiskScanner.Options(minTopLevelBytes: minBytes)
-        let stats = scanner.scanRoots([expanded], options: options)
-        let total = max(Int64(1), stats.nodes.reduce(Int64(0)) { $0 + $1.allocatedBytes })
-        return stats.nodes.map { node in
-            SpaceLensEntry(
-                path: node.path,
-                name: node.name,
-                allocatedBytes: node.allocatedBytes,
-                fileCount: node.fileCount,
-                isDirectory: node.isDirectory,
-                shareOfParent: Double(node.allocatedBytes) / Double(total)
-            )
+        let root = (path as NSString).expandingTildeInPath
+        var roots = [root]
+        var frontier = [root]
+        for _ in 0..<max(0, levels) {
+            var next = [String]()
+            for parent in frontier where cancellationToken?.isCancelled != true && roots.count + next.count < Self.maxRoots {
+                next += Self.folders(in: parent)
+            }
+            next = Array(next.prefix(Self.maxRoots - roots.count))
+            roots += next
+            frontier = next
+        }
+        let stats = scanner.scanRoots(roots, options: DiskScanner.Options(minTopLevelBytes: minBytes),
+                                      cancellationToken: cancellationToken)
+        guard cancellationToken?.isCancelled != true else { return [] }
+        let byParent = Dictionary(grouping: stats.nodes) { ($0.path as NSString).deletingLastPathComponent }
+
+        func build(_ parent: String, depth: Int) -> [SpaceLensEntry] {
+            var nodes = byParent[parent] ?? []
+            if depth > 0 { nodes.removeAll { $0.allocatedBytes < minBytes } }
+            let total = max(Int64(1), nodes.reduce(Int64(0)) { $0 + $1.allocatedBytes })
+            return nodes.map { node in
+                SpaceLensEntry(
+                    path: node.path, name: node.name, allocatedBytes: node.allocatedBytes,
+                    fileCount: node.fileCount, isDirectory: node.isDirectory,
+                    shareOfParent: Double(node.allocatedBytes) / Double(total),
+                    children: node.isDirectory && depth < levels ? build(node.path, depth: depth + 1) : []
+                )
+            }
+        }
+        return build(root, depth: 0)
+    }
+
+    private static let maxRoots = 4000
+    /// Contents of a package are not user folders. Show it as one object.
+    private static let packages: Set<String> = ["app", "photoslibrary", "framework", "bundle", "xcarchive", "musiclibrary", "tvlibrary", "pvm", "utmvm"]
+
+    private static func folders(in parent: String) -> [String] {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: parent) else { return [] }
+        return names.compactMap { name in
+            guard !packages.contains((name as NSString).pathExtension.lowercased()) else { return nil }
+            let path = parent == "/" ? "/" + name : parent + "/" + name
+            var st = stat()
+            return lstat(path, &st) == 0 && st.st_mode & S_IFMT == S_IFDIR ? path : nil
         }
     }
 

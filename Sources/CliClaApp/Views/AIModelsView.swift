@@ -63,8 +63,7 @@ struct AIModelsView: View {
             )
 
             if items.isEmpty && vm.isScanningAIModels {
-                ProgressView(t("Поиск…", "Searching…"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NeoLoading(title: t("Поиск…", "Searching…"))
             } else if items.isEmpty {
                 NeoEmptyState(
                     glyph: .chip,
@@ -129,33 +128,17 @@ struct AIModelsView: View {
                 await vm.scanLocalAIModels()
             }
         }
-        .alert(t("Удалить локальную AI-модель?", "Remove local AI model?"), isPresented: Binding(
-            get: { modelPendingRemoval != nil },
-            set: { if !$0 { modelPendingRemoval = nil } }
-        )) {
-            Button(t("Отмена", "Cancel"), role: .cancel) { modelPendingRemoval = nil }
-            if let model = modelPendingRemoval {
-                Button(
-                    t("Удалить (\(ByteFormat.string(model.allocatedBytes)))", "Remove (\(ByteFormat.string(model.allocatedBytes)))"),
-                    role: .destructive
-                ) {
-                    Task {
-                        await vm.removeLocalAIModel(model)
-                        modelPendingRemoval = nil
-                    }
-                }
-            }
-        } message: {
-            if let model = modelPendingRemoval {
-                Text(t(
-                    model.ollamaModelTag != nil
-                        ? "Будет выполнена штатная команда `ollama rm \(model.name)`."
-                        : "Модель \(model.name) будет перенесена в Корзину.",
-                    model.ollamaModelTag != nil
-                        ? "Will run native command `ollama rm \(model.name)`."
-                        : "Model \(model.name) will be moved to Trash."
-                ))
-            }
+        .neoConfirm(t("Удалить локальную модель?", "Remove local model?"), isPresented: Binding(
+            get: { modelPendingRemoval != nil }, set: { if !$0 { modelPendingRemoval = nil } }),
+            confirm: t("Удалить", "Remove") + " (\(ByteFormat.string(modelPendingRemoval?.allocatedBytes ?? 0)))",
+            language: vm.language,
+            message: modelPendingRemoval.map { model in
+                model.ollamaModelTag != nil
+                    ? t("Будет выполнена штатная команда `ollama rm \(model.name)`. Отменить её нельзя, модель придётся скачать заново.",
+                        "Will run `ollama rm \(model.name)`. This cannot be undone, the model would have to be downloaded again.")
+                    : t("Модель \(model.name) будет перенесена в Корзину.", "Model \(model.name) will be moved to Trash.")
+            } ?? "") {
+            if let model = modelPendingRemoval { Task { await vm.removeLocalAIModel(model) } }
         }
     }
 

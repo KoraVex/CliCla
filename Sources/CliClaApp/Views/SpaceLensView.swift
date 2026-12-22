@@ -5,7 +5,7 @@ import CliClaCore
 struct SpaceLensView: View {
     @Bindable var vm: CleanerViewModel
     @State private var listOnly = false
-    @State private var entryPendingTrash: SpaceLensEntry?
+    @State private var pending: [SpaceLensEntry] = []
 
     private func t(_ ru: String, _ en: String) -> String {
         L10n.t(ru, en, lang: vm.language)
@@ -45,35 +45,35 @@ struct SpaceLensView: View {
                 glyph: .grid,
                 title: t("Карта папок", "Space Lens"),
                 subtitle: t(
-                    "От 1 МиБ · площадь по размеру на диске. Нажмите плитку папки, чтобы войти.",
-                    "From 1 MiB · area shows disk usage. Click a folder tile to explore."
+                    "Три уровня вложенности сразу. Площадь показывает место на диске.",
+                    "Three levels at once. Area shows the space used on disk."
                 ),
                 metric: vm.spaceLensEntries.isEmpty ? nil : "\(vm.spaceLensEntries.count) · \(ByteFormat.string(totalShown))",
                 accent: NeoTheme.cobalt
             ) {
                 NeoButton(
-                    title: t("НАВЕРХ", "UP"),
+                    title: t("Наверх", "Up"),
                     icon: .arrowUp,
                     variant: .secondary,
                     compact: true,
-                    disabled: vm.spaceLensPath == "/" || vm.isScanningSpaceLens
+                    disabled: vm.spaceLensPath == "/"
                 ) {
                     vm.spaceLensGoUp()
                 }
 
                 NeoButton(
-                    title: vm.isScanningSpaceLens ? t("СКАН...", "SCAN...") : t("Обновить", "Refresh"),
+                    title: t("Обновить", "Refresh"),
                     icon: .refresh,
                     variant: .primary,
                     compact: true,
                     disabled: vm.isScanningSpaceLens
                 ) {
-                    Task { await vm.inspectSpaceLens(path: vm.spaceLensPath) }
+                    Task { await vm.inspectSpaceLens(path: vm.spaceLensPath, refresh: true) }
                 }
             }
 
             HStack {
-            NeoModes(labels: [t("Карта", "Map"), t("Список", "List")], second: $listOnly).padding(.leading, 18)
+                NeoModes(labels: [t("Карта", "Map"), t("Список", "List")], second: $listOnly).padding(.leading, 18)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(Array(breadcrumbs.enumerated()), id: \.offset) { idx, crumb in
@@ -96,6 +96,10 @@ struct SpaceLensView: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
             }
+                if vm.isScanningSpaceLens && !vm.spaceLensEntries.isEmpty {
+                    NeoProgressBar(fraction: nil).frame(width: 90, height: 12).padding(.trailing, 21)
+                        .accessibilityLabel(t("Уточняю размеры", "Refining sizes"))
+                }
             }
             .background(NeoTheme.surfaceInset)
             .overlay(
@@ -105,9 +109,9 @@ struct SpaceLensView: View {
                 }
             )
 
-            if vm.isScanningSpaceLens {
-                ProgressView(t("Поиск…", "Searching…"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if vm.isScanningSpaceLens && vm.spaceLensEntries.isEmpty {
+                NeoLoading(title: t("Измеряю папки…", "Measuring folders…"),
+                           detail: (vm.spaceLensPath as NSString).abbreviatingWithTildeInPath)
             } else if vm.spaceLensEntries.isEmpty {
                 NeoEmptyState(
                     glyph: .grid,
@@ -115,21 +119,28 @@ struct SpaceLensView: View {
                     description: vm.spaceLensPath
                 )
             } else {
+                GeometryReader { area in
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         if !listOnly {
-                            SpaceTiles(entries: vm.spaceLensEntries, other: t("Остальные", "Others")) { entry in
-                                guard let entry else { listOnly = true; return }
-                                if entry.isDirectory {
-                                    Task { await vm.inspectSpaceLens(path: entry.path) }
-                                } else { vm.explainFile(entry.path) }
-                            }
-                            .padding(.bottom, 6)
+                            SpaceTiles(entries: vm.spaceLensEntries, language: vm.language,
+                                       picked: Set(vm.lensBasket.map(\.path)),
+                                       open: { entry in
+                                           if entry.isDirectory { Task { await vm.inspectSpaceLens(path: entry.path) } }
+                                           else { vm.explainFile(entry.path) }
+                                       },
+                                       pick: { vm.toggleBasket($0) },
+                                       explain: { vm.explainFile($0.path) },
+                                       showAll: { listOnly = true })
+                                .frame(height: max(300, area.size.height - 54))
+                                .padding(.bottom, 14)
                         }
                         ForEach(vm.spaceLensEntries) { entry in
                             let barColor = entry.isDirectory ? NeoTheme.cobalt : NeoTheme.amber
-                            NeoRowCard(accentBar: barColor) {
+                            let picked = vm.lensBasket.contains { $0.path == entry.path }
+                            NeoRowCard(accentBar: barColor, isSelected: picked) {
                                 HStack(spacing: 12) {
+                                    NeoCheckbox(label: entry.name, isChecked: picked) { vm.toggleBasket(entry) }
                                     NeoIcon(
                                         glyph: entry.isDirectory ? .folder : .fileHeavy,
                                         size: 16,
@@ -186,7 +197,7 @@ struct SpaceLensView: View {
                                         compact: true,
                                         disabled: vm.isCleaning
                                     ) {
-                                        entryPendingTrash = entry
+                                        pending = [entry]
                                     }
                                     .help(t("Перенести в Корзину", "Move to Trash"))
                                 }
@@ -201,33 +212,31 @@ struct SpaceLensView: View {
                     }
                     .padding(18)
                 }
+                }
             }
+            if !vm.lensBasket.isEmpty { basket }
         }
         .task {
             if vm.spaceLensEntries.isEmpty {
                 await vm.inspectSpaceLens(path: vm.spaceLensPath)
             }
         }
-        .alert(t("Перенести объект в Корзину?", "Move item to Trash?"), isPresented: Binding(
-            get: { entryPendingTrash != nil },
-            set: { if !$0 { entryPendingTrash = nil } }
-        )) {
-            Button(t("Отмена", "Cancel"), role: .cancel) { entryPendingTrash = nil }
-            if let entry = entryPendingTrash {
-                Button(
-                    t("В Корзину (\(ByteFormat.string(entry.allocatedBytes)))", "Move to Trash (\(ByteFormat.string(entry.allocatedBytes)))"),
-                    role: .destructive
-                ) {
-                    Task {
-                        await vm.trashSpaceLensEntry(entry)
-                        entryPendingTrash = nil
-                    }
-                }
-            }
-        } message: {
-            if let entry = entryPendingTrash {
-                Text(entry.path)
-            }
+        .neoConfirm(t("Перенести в Корзину?", "Move to Trash?"), isPresented: Binding(
+            get: { !pending.isEmpty }, set: { if !$0 { pending = [] } }),
+            confirm: t("В Корзину", "Move to Trash") + " (\(ByteFormat.string(pending.reduce(0) { $0 + $1.allocatedBytes })))",
+            language: vm.language, message: pending.map(\.path).joined(separator: "\n")) {
+            let targets = pending
+            Task { await vm.trashLensItems(targets) }
+        }
+    }
+
+    private var basket: some View {
+        let bytes = vm.lensBasket.reduce(Int64(0)) { $0 + $1.allocatedBytes }
+        return NeoActionBar(title: t("В сборщике: \(vm.lensBasket.count) · ", "Collected: \(vm.lensBasket.count) · ") + ByteFormat.string(bytes),
+                            detail: vm.lensBasket.map(\.name).joined(separator: ", ")) {
+            NeoButton(title: t("Очистить сборщик", "Empty collector"), compact: true) { vm.clearBasket() }
+            NeoButton(title: t("В Корзину", "Move to Trash"), icon: .trash, variant: .danger, compact: true,
+                      disabled: vm.isCleaning) { pending = vm.lensBasket }
         }
     }
 }

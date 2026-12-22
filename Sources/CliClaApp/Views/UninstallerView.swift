@@ -41,7 +41,7 @@ struct UninstallerView: View {
                 metric: filteredApps.isEmpty ? nil : "\(filteredApps.count) · \(ByteFormat.string(totalBytes))",
                 accent: NeoTheme.cobalt
             ) {
-                Button(t("Остатки…", "Leftovers…")) { reviewingLeftovers = true }
+                NeoButton(title: t("Остатки…", "Leftovers…"), compact: true) { reviewingLeftovers = true }
                     .disabled(vm.isScanningApps || vm.isCleaning)
                 NeoButton(
                     title: vm.isScanningApps ? t("СКАН...", "SCAN...") : t("Обновить", "Refresh"),
@@ -57,8 +57,7 @@ struct UninstallerView: View {
             }
 
             if vm.installedApps.isEmpty && vm.isScanningApps {
-                ProgressView(t("Поиск…", "Searching…"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NeoLoading(title: t("Поиск…", "Searching…"))
             } else if vm.installedApps.isEmpty {
                 NeoEmptyState(
                     glyph: .appBox,
@@ -153,30 +152,20 @@ struct UninstallerView: View {
                 await vm.scanInstalledApps()
             }
         }
-        .alert(t("Удалить приложение и выбранные объекты?", "Uninstall app and selected items?"), isPresented: Binding(
-            get: { appPendingUninstall != nil },
-            set: { if !$0 { appPendingUninstall = nil } }
-        )) {
-            Button(t("Отмена", "Cancel"), role: .cancel) { appPendingUninstall = nil }
+        .neoConfirm(t("Удалить приложение и выбранные объекты?", "Uninstall app and selected items?"), isPresented: Binding(
+            get: { appPendingUninstall != nil }, set: { if !$0 { appPendingUninstall = nil } }),
+            confirm: t("В Корзину", "Move to Trash") + " (\(ByteFormat.string(appPendingUninstall.map(chosenBytes) ?? 0)))",
+            language: vm.language,
+            message: appPendingUninstall.map { app in
+                t("В Корзину будут перенесены \(app.name).app и связанные объекты: \(chosen.count). Их можно вернуть.",
+                  "\(app.name).app and \(chosen.count) related items will be moved to Trash (recoverable).")
+            } ?? "") {
             if let app = appPendingUninstall {
-                Button(
-                    t("В Корзину (\(ByteFormat.string(chosenBytes(app))))", "Move to Trash (\(ByteFormat.string(chosenBytes(app))))"),
-                    role: .destructive
-                ) {
-                    let approved = chosen
-                    Task {
-                        await vm.uninstallApp(app, including: approved)
-                        selectedApp = nil
-                        appPendingUninstall = nil
-                    }
+                let approved = chosen
+                Task {
+                    await vm.uninstallApp(app, including: approved)
+                    selectedApp = nil
                 }
-            }
-        } message: {
-            if let app = appPendingUninstall {
-                Text(t(
-                    "\(app.name).app и \(chosen.count) связанных файлов/папок будут перенесены в Корзину (можно восстановить).",
-                    "\(app.name).app and \(chosen.count) related files/folders will be moved to Trash (recoverable)."
-                ))
             }
         }
     }
@@ -256,7 +245,7 @@ struct UninstallerView: View {
                             ForEach(app.relatedPaths) { art in
                                 NeoRowCard {
                                     HStack(spacing: 10) {
-                                        Toggle(art.path, isOn: Binding(get: { chosen.contains(art.path) }, set: {
+                                        NeoCheckRow(title: art.path, showsTitle: false, isOn: Binding(get: { chosen.contains(art.path) }, set: {
                                             if $0 { chosen.insert(art.path) } else { chosen.remove(art.path) }
                                         })).labelsHidden().disabled(art.identity == nil || app.isRunning || vm.isCleaning)
                                         VStack(alignment: .leading, spacing: 2) {

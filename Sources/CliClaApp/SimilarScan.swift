@@ -2,30 +2,123 @@ import Foundation
 import CliClaCore
 import ImageIO
 import CryptoKit
+import Vision
+import Accelerate
 
+/// Finds near-identical photos and text versions inside one chosen folder. Never leaves the Mac.
+/// Photos pass two stages. Cheap summaries propose pairs: Vision features (what is shown) and
+/// a perceptual hash (how it is laid out). Then `verify` reopens both files and compares them
+/// part by part, including the text in them: one number is a tiny share of a screenshot.
 enum SimilarScan {
-    struct Item: Sendable {
+    enum Kind: Sendable { case photo, text }
+
+    struct Item: Sendable, Identifiable {
+        var id: String { url.path }
         let url: URL
         let identity: FileIdentity
+        let kind: Kind
         let bytes: Int64
-        let preview: CGImage?
-        let details: String
-        let pixels: [UInt8]
-        let words: Set<Int>
+        let modified: Date
+        let width: Int
+        let height: Int
+        fileprivate let look: Look
+        fileprivate let features: [Float]
+        fileprivate let words: [UInt64]
+        var pixels: Int { width * height }
     }
-    struct Pair: Sendable {
-        let left: Item
-        let right: Item
+
+    struct Group: Sendable, Identifiable {
+        var id: String { items[0].id }
+        /// The first item is the suggested one to keep.
+        var items: [Item]
+        /// Lowest match against the suggested item.
         let score: Int
+        /// Files that show exactly what the suggested one shows. Only these may be selected in bulk.
+        var copies: Set<String> = []
+        var kind: Kind { items[0].kind }
+        var extraBytes: Int64 { items.dropFirst().reduce(0) { $0 + $1.bytes } }
     }
+
     struct Result: Sendable {
-        var pairs = [Pair]()
+        var groups = [Group]()
         var files = 0
         var limited = false
         var skipped = 0
     }
 
-    static func run(_ folder: URL, ignore: IgnoreListStore = IgnoreListStore()) throws -> Result {
+    enum Stage: Sendable { case reading, verifying }
+
+    static let maxFiles = 10_000
+    private static let photoTypes: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "webp", "tif", "tiff"]
+    private static let textTypes: Set<String> = ["txt", "md", "markdown"]
+
+    static func run(_ folder: URL, ignore: IgnoreListStore = IgnoreListStore(),
+                    progress: @escaping @Sendable (Stage, Int, Int) -> Void = { _, _, _ in }) async throws -> Result {
+        var result = Result()
+        let items = try await load(folder, ignore, &result) { progress(.reading, $0, $1) }
+        result.groups = try await checked(items) { progress(.verifying, $0, $1) }
+        return result
+    }
+
+    static func items(_ folder: URL) async throws -> [Item] {
+        var result = Result()
+        return try await load(folder, IgnoreListStore(), &result) { _, _ in }
+    }
+
+    private static func load(_ folder: URL, _ ignore: IgnoreListStore, _ result: inout Result,
+                             _ progress: @Sendable (Int, Int) -> Void) async throws -> [Item] {
+        let files = try inventory(folder, ignore: ignore, result: &result)
+        progress(0, files.count)
+
+        // Bounded: at most `width` decoded files stay in memory.
+        let width = max(2, min(8, ProcessInfo.processInfo.activeProcessorCount - 2))
+        var found = [(Item, SHA256.Digest)]()
+        try await withThrowingTaskGroup(of: (Item, SHA256.Digest)?.self) { group in
+            var queue = files[...]
+            var done = 0
+            func submit() {
+                guard let file = queue.popFirst() else { return }
+                group.addTask(priority: .userInitiated) {
+                    try Task.checkCancellation()
+                    return await offload { read(file) }
+                }
+            }
+            for _ in 0..<width { submit() }
+            while let value = try await group.next() {
+                try Task.checkCancellation()
+                done += 1
+                if let value { found.append(value) } else { result.skipped += 1 }
+                if done % 10 == 0 || done == files.count { progress(done, files.count) }
+                submit()
+            }
+        }
+        result.files = found.count
+        // Byte-identical files belong to the exact duplicates screen.
+        found.sort { $0.0.url.path < $1.0.url.path }
+        var seen = Set<SHA256.Digest>()
+        return found.filter { seen.insert($0.1).inserted }.map(\.0)
+    }
+
+    /// Vision blocks its thread while it waits for its own work. On Swift's shared threads
+    /// several such calls wait for each other forever, so they get a separate limited queue.
+    private static let vision: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = max(2, min(8, ProcessInfo.processInfo.activeProcessorCount - 2))
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+
+    static func offload<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { done in
+            vision.addOperation { done.resume(returning: autoreleasepool(invoking: work)) }
+        }
+    }
+
+    // MARK: - Inventory
+
+    private struct File: Sendable { let url: URL; let info: stat; let kind: Kind }
+
+    private static func inventory(_ folder: URL, ignore: IgnoreListStore, result: inout Result) throws -> [File] {
         let root = folder.standardizedFileURL
         let home = NSHomeDirectory() + "/"
         guard root.path.hasPrefix(home), !root.path.hasPrefix(home + "Library/"),
@@ -33,18 +126,16 @@ enum SimilarScan {
               root.resolvingSymlinksInPath().path == root.path,
               !root.pathComponents.contains(where: { ["app","photoslibrary","bundle","framework"].contains(($0 as NSString).pathExtension.lowercased()) }),
               let excluded = ignore.validatedPaths(),
-              (try root.resourceValues(forKeys: [.volumeIsLocalKey, .isPackageKey])).volumeIsLocal == true,
+              (try root.resourceValues(forKeys: [.volumeIsLocalKey])).volumeIsLocal == true,
               (try root.resourceValues(forKeys: [.isPackageKey])).isPackage != true
         else { throw CocoaError(.fileReadNoPermission) }
-        var result = Result()
-        var pending = [(root,0)]
-        var items = [Item]()
-        var digests = Set<SHA256.Digest>()
-        var visited = 0
-        var bytes: Int64 = 0
         var base = stat()
         guard lstat(root.path, &base) == 0 else { throw CocoaError(.fileReadNoPermission) }
-        while let (dir,depth) = pending.popLast() {
+        let hidden = excluded.map { $0.lowercased() }
+        var files = [File]()
+        var pending = [(root, 0)]
+        var visited = 0
+        while let (dir, depth) = pending.popLast() {
             try Task.checkCancellation()
             guard dir.resolvingSymlinksInPath().path == dir.path,
                   let list = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) else {
@@ -53,117 +144,545 @@ enum SimilarScan {
                 continue
             }
             for url in list.sorted(by: { $0.path < $1.path }) {
-                try Task.checkCancellation()
                 visited += 1
-                guard visited <= 20000, result.files < 1200, bytes < 1_500_000_000 else {
-                    result.limited = true
-                    return result
-                }
+                guard visited <= 200_000, files.count < maxFiles else { result.limited = true; return files }
                 var st = stat()
                 guard lstat(url.path, &st) == 0, st.st_dev == base.st_dev, st.st_uid == getuid(),
                       st.st_flags & UInt32(SF_DATALESS) == 0 else { result.skipped += 1; continue }
                 if st.st_mode & S_IFMT == S_IFDIR {
-                    if depth < 8, (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) == false,
-                       !["Library","node_modules"].contains(url.lastPathComponent),
-                       !excluded.contains(where: { url.path.lowercased() == $0.lowercased() || url.path.lowercased().hasPrefix($0.lowercased() + "/") }) {
-                        pending.append((url, depth+1))
+                    let path = url.path.lowercased()
+                    if depth < 12, (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) == false,
+                       !["Library", "node_modules"].contains(url.lastPathComponent),
+                       !hidden.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
+                        pending.append((url, depth + 1))
                     } else { result.skipped += 1 }
                     continue
                 }
                 let ext = url.pathExtension.lowercased()
-                let text = ["txt","md","markdown"].contains(ext)
-                guard text || ["jpg","jpeg","png","heic","webp"].contains(ext) else { continue }
+                let kind: Kind
+                if photoTypes.contains(ext) { kind = .photo } else if textTypes.contains(ext) { kind = .text } else { continue }
                 guard st.st_mode & S_IFMT == S_IFREG, st.st_nlink == 1, st.st_size > 0,
-                      st.st_size <= (text ? 262144 : 24_000_000), !ignore.isIgnored(url.path, ignoredPaths: excluded),
-                      let item = autoreleasepool(invoking: { read(url, text, st, &digests) }) else {
-                    result.skipped += 1
-                    continue
-                }
-                bytes += item.bytes
-                result.files += 1
-                guard !item.words.isEmpty || !item.pixels.isEmpty else { continue }
-                var best: Pair?
-                for other in items {
-                    if let score = similarity(item, other), score > (best?.score ?? 0) {
-                        best = Pair(left: other, right: item, score: score)
-                    }
-                }
-                if let best {
-                    result.pairs.append(best)
-                    result.pairs.sort { $0.score > $1.score }
-                    if result.pairs.count > 100 { result.pairs.removeLast(); result.limited = true }
-                }
-                items.append(item)
+                      st.st_size <= (kind == .text ? 1_048_576 : 80_000_000),
+                      !ignore.isIgnored(url.path, ignoredPaths: excluded) else { result.skipped += 1; continue }
+                files.append(File(url: url, info: st, kind: kind))
             }
         }
-        return result
+        return files
     }
 
-    private static func read(_ url: URL, _ text: Bool, _ expected: stat, _ seen: inout Set<SHA256.Digest>) -> Item? {
-        let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
+    // MARK: - Reading
+
+    private static func read(_ file: File) -> (Item, SHA256.Digest)? {
+        let path = file.url.path
+        let fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
         var s = stat()
-        guard fstat(fd, &s) == 0, s.st_ino == expected.st_ino, s.st_dev == expected.st_dev,
-              s.st_nlink == 1, s.st_size == expected.st_size, s.st_flags & UInt32(SF_DATALESS) == 0,
-              let id = FileIdentity(path: url.path),
-              let data = try? handle.read(upToCount: Int(s.st_size)+1), data.count == s.st_size,
-              FileIdentity(path: url.path) == id else { return nil }
-        guard seen.insert(SHA256.hash(data: data)).inserted else {
-            return Item(url: url, identity: id, bytes: s.st_size, preview: nil, details: "", pixels: [], words: [])
+        guard fstat(fd, &s) == 0, s.st_ino == file.info.st_ino, s.st_dev == file.info.st_dev,
+              s.st_nlink == 1, s.st_size == file.info.st_size, s.st_flags & UInt32(SF_DATALESS) == 0,
+              let id = FileIdentity(path: path),
+              let data = try? handle.read(upToCount: Int(s.st_size) + 1), data.count == s.st_size,
+              FileIdentity(path: path) == id else { return nil }
+        let digest = SHA256.hash(data: data)
+        func item(width: Int = 0, height: Int = 0, look: Look = Look(),
+                  features: [Float] = [], words: [UInt64] = []) -> (Item, SHA256.Digest) {
+            (Item(url: file.url, identity: id, kind: file.kind, bytes: Int64(s.st_size),
+                  modified: Date(timeIntervalSince1970: TimeInterval(s.st_mtimespec.tv_sec)),
+                  width: width, height: height, look: look,
+                  features: features, words: words), digest)
         }
-        if text {
-            guard !data.contains(0), let value = String(data: data, encoding: .utf8) else { return nil }
-            let tokens = value.lowercased().split { !$0.isLetter && !$0.isNumber }
-            guard tokens.count >= 20 else { return nil }
-            var shingles = Set<Int>()
-            for i in 2..<tokens.count {
-                var h = Hasher()
-                for word in tokens[i-2...i] { h.combine(word) }
-                shingles.insert(h.finalize())
-            }
-            guard shingles.count >= 10 else { return nil }
-            return Item(url: url, identity: id, bytes: s.st_size, preview: nil, details: url.pathExtension.uppercased(),
-                        pixels: [], words: Set(shingles.sorted().prefix(512)))
-        }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) == 1,
-              let type = CGImageSourceGetType(source) as String?, ["public.jpeg","public.png","public.heic","org.webmproject.webp"].contains(type),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String:Any],
-              let w = properties[kCGImagePropertyPixelWidth as String] as? Int,
-              let h = properties[kCGImagePropertyPixelHeight as String] as? Int,
-              (32...20000).contains(w), (32...20000).contains(h), w*h <= 60_000_000,
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 160
-              ] as CFDictionary) else { return nil }
-        var pixels = [UInt8](repeating: 0, count: 256)
-        let drawn = pixels.withUnsafeMutableBytes { raw -> Bool in
-            guard let context = CGContext(data: raw.baseAddress, width: 8, height: 8, bitsPerComponent: 8,
-                bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            context.interpolationQuality = .high
-            context.draw(image, in: CGRect(x: 0, y: 0, width: 8, height: 8))
-            return true
-        }
-        guard drawn else { return nil }
-        return Item(url: url, identity: id, bytes: s.st_size, preview: image, details: "\(w) × \(h)", pixels: pixels, words: [])
+        if file.kind == .text { return sketch(data).map { item(words: $0) } }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) >= 1,
+              let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+              let w = p[kCGImagePropertyPixelWidth as String] as? Int,
+              let h = p[kCGImagePropertyPixelHeight as String] as? Int,
+              (64...30000).contains(w), (64...30000).contains(h), w * h <= 200_000_000,
+              let image = thumbnail(source, 1024), var look = perceptual(image), let seen = vision(image) else { return nil }
+        look.exact = look.exact || seen.document
+        look.text = seen.text
+        return item(width: w, height: h, look: look, features: seen.features)
     }
 
-    private static func similarity(_ a: Item, _ b: Item) -> Int? {
-        if let x = a.preview, let y = b.preview {
-            let ratio = Double(x.width * y.height) / Double(x.height * y.width)
-            guard (0.94...1.06).contains(ratio) else { return nil }
-            var delta = 0
-            for i in a.pixels.indices {
-                delta += abs(Int(a.pixels[i]) - Int(b.pixels[i]))
-                if delta > 3600 { return nil }
+    static func thumbnail(_ source: CGImageSource, _ size: Int) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: size
+        ] as CFDictionary)
+    }
+
+    /// Pages photographed on one desk look the same to feature prints, yet each page is unique.
+    private static func vision(_ image: CGImage) -> (features: [Float], document: Bool, text: Bool)? {
+        let look = VNGenerateImageFeaturePrintRequest()
+        look.imageCropAndScaleOption = .scaleFill
+        let text = VNDetectTextRectanglesRequest()
+        let labels = VNClassifyImageRequest()
+        guard (try? VNImageRequestHandler(cgImage: image).perform([look, text, labels])) != nil,
+              let print = look.results?.first, print.elementType == .float else { return nil }
+        let named = (labels.results ?? []).contains { $0.confidence >= 0.3 && pageLabels.contains($0.identifier) }
+        return (print.data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) },
+                named || (text.results?.count ?? 0) >= 8, !(text.results ?? []).isEmpty)
+    }
+
+    private static let pageLabels: Set<String> = ["document", "printed_page", "receipt", "screenshot", "chart", "diagram",
+                                                  "map", "sheet_music", "newspaper", "handwriting", "book", "whiteboard", "blackboard"]
+
+    /// Small layout and color summaries of one image.
+    struct Look: Sendable {
+        fileprivate var hash: UInt64 = 0
+        /// Luminance contrast. Blank pages and flat backgrounds have no layout to compare.
+        fileprivate var spread: Float = 0
+        /// 16×16 and 48×48 luminance maps, zero mean, unit length: their product is a correlation.
+        fileprivate var coarse: [Float] = []
+        fileprivate var fine: [Float] = []
+        /// 32×32 luminance without lighting: a soft shadow must not outweigh what is drawn on the page.
+        fileprivate var detail: [Float] = []
+        /// 64×64 luminance: one value for each part that `gap` compares.
+        fileprivate var parts: [UInt8] = []
+        /// 4×4 RGB. Tells apart color variants of one composition.
+        fileprivate var colors: [Float] = []
+        /// Screenshots, scans and photographed pages. Small details carry the content, so matching is strict.
+        fileprivate var exact = false
+        fileprivate var text = false
+    }
+
+    private static func perceptual(_ image: CGImage) -> Look? {
+        func render(_ image: CGImage, _ w: Int, _ h: Int, color: Bool = false) -> [UInt8]? {
+            let depth = color ? 4 : 1
+            var out = [UInt8](repeating: 0, count: w * h * depth)
+            let ok = out.withUnsafeMutableBytes { raw -> Bool in
+                guard let c = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * depth,
+                    space: color ? CGColorSpaceCreateDeviceRGB() : CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: color ? CGImageAlphaInfo.noneSkipLast.rawValue : CGImageAlphaInfo.none.rawValue) else { return false }
+                c.setFillColor(gray: 1, alpha: 1)
+                c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+                c.interpolationQuality = .high
+                c.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return true
             }
-            return min(99, 100 - delta * 100 / (192 * 255))
+            return ok ? out : nil
         }
-        guard !a.words.isEmpty, !b.words.isEmpty else { return nil }
-        let common = a.words.intersection(b.words).count
-        let score = 100 * common / (a.words.count + b.words.count - common)
-        return score >= 78 ? min(score,99) : nil
+        func normalized(_ map: [UInt8]) -> (values: [Float], spread: Float) {
+            let mean = map.reduce(Float(0)) { $0 + Float($1) } / Float(map.count)
+            let shifted = map.map { Float($0) - mean }
+            let length = vDSP.sumOfSquares(shifted).squareRoot()
+            return (length > 0 ? vDSP.divide(shifted, length) : shifted, length / Float(map.count).squareRoot())
+        }
+        // One reduction of the large picture. Every small map is made from its result.
+        guard let canvas = CGContext(data: nil, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        canvas.setFillColor(gray: 1, alpha: 1)
+        canvas.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
+        canvas.interpolationQuality = .high
+        canvas.draw(image, in: CGRect(x: 0, y: 0, width: 256, height: 256))
+        guard let base = canvas.makeImage(), let small = render(base, 9, 8), let coarse = render(base, 16, 16),
+              let fine = render(base, 48, 48), let middle = render(base, 32, 32), let colors = render(base, 4, 4, color: true), let parts = render(base, 64, 64),
+              let full = render(image, max(1, image.width / 2), max(1, image.height / 2)) else { return nil }
+        var look = Look()
+        for y in 0..<8 { for x in 0..<8 where small[y * 9 + x] > small[y * 9 + x + 1] { look.hash |= 1 << UInt64(y * 8 + x) } }
+        (look.coarse, look.spread) = normalized(coarse)
+        look.fine = normalized(fine).values
+        look.detail = highPass(middle)
+        look.parts = parts
+        look.colors = colors.enumerated().filter { $0.offset % 4 != 3 }.map { Float($0.element) }
+        var shades = [Int](repeating: 0, count: 256)
+        full.withUnsafeBufferPointer { for value in $0 { shades[Int(value)] += 1 } }
+        look.exact = (1..<255).map { shades[$0-1] + shades[$0] + shades[$0+1] }.max()! * 100 > full.count * 35
+        // Almost colorless pictures are usually paper, even when no text was recognized.
+        let chroma = stride(from: 0, to: look.colors.count, by: 3).reduce(Float(0)) { sum, i in
+            sum + max(look.colors[i], look.colors[i+1], look.colors[i+2]) - min(look.colors[i], look.colors[i+1], look.colors[i+2])
+        } / 16
+        look.exact = look.exact || chroma < 14
+        return look
+    }
+
+    private static func highPass(_ map: [UInt8], side: Int = 32) -> [Float] {
+        var out = [Float](repeating: 0, count: map.count)
+        for y in 0..<side { for x in 0..<side {
+            var sum: Float = 0, count: Float = 0
+            for v in max(0, y - 3)...min(side - 1, y + 3) { for u in max(0, x - 3)...min(side - 1, x + 3) {
+                sum += Float(map[v * side + u]); count += 1
+            } }
+            out[y * side + x] = Float(map[y * side + x]) - sum / count
+        } }
+        return out
+    }
+
+    static func detail(_ a: Item, _ b: Item) -> Float { detail(a.look.detail, b.look.detail) }
+
+    /// Best correlation of details within a small shift of the frame.
+    private static func detail(_ a: [Float], _ b: [Float], side: Int = 32) -> Float {
+        var best: Float = -1
+        for dy in -2...2 { for dx in -2...2 {
+            var ab: Float = 0, aa: Float = 0, bb: Float = 0
+            for y in max(0, dy)..<min(side, side + dy) { for x in max(0, dx)..<min(side, side + dx) {
+                let p = a[y * side + x], q = b[(y - dy) * side + x - dx]
+                ab += p * q; aa += p * p; bb += q * q
+            } }
+            if aa > 0, bb > 0 { best = max(best, ab / (aa * bb).squareRoot()) }
+        } }
+        return best
+    }
+
+    /// Bottom-k sketch of three-word phrases. The hash is stable, so results repeat between launches.
+    private static func sketch(_ data: Data) -> [UInt64]? {
+        guard !data.contains(0), let value = String(data: data, encoding: .utf8) else { return nil }
+        let tokens = value.lowercased().split { !$0.isLetter && !$0.isNumber }
+        guard tokens.count >= 20 else { return nil }
+        var phrases = Set<UInt64>()
+        for i in 2..<tokens.count {
+            var h: UInt64 = 0xcbf29ce484222325
+            for word in tokens[i-2...i] {
+                for byte in word.utf8 { h = (h ^ UInt64(byte)) &* 0x100000001b3 }
+                h = (h ^ 0xff) &* 0x100000001b3
+            }
+            phrases.insert(h ^ (h >> 31))
+        }
+        guard phrases.count >= 10 else { return nil }
+        return Array(phrases.sorted().prefix(512))
+    }
+
+    // MARK: - Matching
+
+    static func similarity(_ a: Item, _ b: Item) -> Int? {
+        guard a.kind == b.kind else { return nil }
+        if a.kind == .text {
+            // Unbiased Jaccard estimate: the smallest k values of the union present in both sketches.
+            var i = 0, j = 0, seen = 0, common = 0
+            while seen < 512, i < a.words.count || j < b.words.count {
+                seen += 1
+                if j == b.words.count || (i < a.words.count && a.words[i] < b.words[j]) { i += 1 }
+                else if i == a.words.count || b.words[j] < a.words[i] { j += 1 }
+                else { common += 1; i += 1; j += 1 }
+            }
+            let score = 100 * common / max(1, seen)
+            return score >= 60 ? min(99, score) : nil
+        }
+        let ratio = Double(a.width * b.height) / Double(a.height * b.width)
+        // A rotated copy keeps its raw pixel sides, so accept the inverse as well.
+        let turned = Double(a.width * b.width) / Double(a.height * b.height)
+        guard (0.9...1.11).contains(ratio) || (0.9...1.11).contains(turned) else { return nil }
+        guard a.features.count == b.features.count, min(a.look.spread, b.look.spread) >= 1 else { return nil }
+        let bits = (a.look.hash ^ b.look.hash).nonzeroBitCount
+        guard bits <= 22 else { return nil }
+        let m = metrics(a, b)
+        guard m.color <= 18 else { return nil }
+        let match: Bool
+        if m.fine >= 0.99 && m.color <= 6 && bits <= 4 && m.seen <= 0.7 {
+            // Heavy recompression changes texture for Vision, but the structure stays identical.
+            match = true
+        } else if a.look.exact || b.look.exact {
+            // Pages of one document look alike to Vision. Only the position of lines tells them apart.
+            match = m.fine >= 0.98 && m.seen <= 0.4 && m.color <= 8 && !clearlyDifferent(a.look.parts, b.look.parts)
+        } else {
+            match = (m.seen <= 0.35 && m.coarse >= 0.75) || (m.seen <= 0.55 && m.coarse >= 0.83 && bits <= 10)
+        }
+        // The costly check runs only for pairs that passed everything else.
+        return match && detail(a, b) >= 0.55 ? max(50, min(99, Int((100 - m.seen * 60 - (1 - m.coarse) * 60).rounded()))) : nil
+    }
+
+    /// A changed result or line is visible here already, so most different screens are never reopened.
+    /// A shift of one part is forgiven; what remains is judged by `verify`.
+    private static func clearlyDifferent(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        a.withUnsafeBufferPointer { a in b.withUnsafeBufferPointer { b in
+            for y in 0..<64 { for x in 0..<64 where abs(Int(a[y * 64 + x]) - Int(b[y * 64 + x])) > 28 {
+                var best = 255
+                for v in max(0, y - 1)...min(63, y + 1) { for u in max(0, x - 1)...min(63, x + 1) {
+                    best = min(best, abs(Int(a[y * 64 + x]) - Int(b[v * 64 + u])))
+                } }
+                if best > 28 { return true }
+            } }
+            return false
+        } }
+    }
+
+    struct Metrics { let bits: Int; let seen, coarse, fine, color: Float }
+
+    static func metrics(_ a: Item, _ b: Item) -> Metrics {
+        Metrics(bits: (a.look.hash ^ b.look.hash).nonzeroBitCount,
+                seen: vDSP.distanceSquared(a.features, b.features).squareRoot(),
+                coarse: vDSP.dot(a.look.coarse, b.look.coarse), fine: vDSP.dot(a.look.fine, b.look.fine),
+                color: vDSP.sum(vDSP.absolute(vDSP.subtract(a.look.colors, b.look.colors))) / 48)
+    }
+
+    static func isGraphic(_ item: Item) -> Bool { item.look.exact }
+
+    /// Every member must match the suggested item directly. Chains (A≈B≈C, A≉C) are never merged.
+    /// `verdict` is nil for a pair that has not been verified yet; it then counts as a match.
+    static func grouped(_ items: [Item], verdict: (Item, Item) -> Verdict? = { _, _ in nil }) throws -> [Group] {
+        let ranked = items.sorted(by: better)
+        var leaders = [(item: Item, members: [(item: Item, score: Int, copy: Bool)])]()
+        for (index, item) in ranked.enumerated() {
+            if index % 64 == 0 { try Task.checkCancellation() }
+            var near = [(index: Int, score: Int)]()
+            for i in leaders.indices {
+                if let score = similarity(leaders[i].item, item) { near.append((i, score)) }
+            }
+            near.sort { $0.score == $1.score ? $0.index < $1.index : $0.score > $1.score }
+            var best: (index: Int, score: Int, copy: Bool)?
+            // A real copy is among the closest ones. Without the limit, folders of similar screens never finish.
+            for candidate in near.prefix(4) {
+                let checked = verdict(leaders[candidate.index].item, item)
+                if checked == .different { continue }
+                best = (candidate.index, candidate.score, checked == .copy)
+                break
+            }
+            if let best { leaders[best.index].members.append((item, best.score, best.copy)) } else { leaders.append((item, [])) }
+        }
+        return leaders.filter { !$0.members.isEmpty }.map { leader in
+            Group(items: [leader.item] + leader.members.sorted { $0.score > $1.score }.map(\.item),
+                  score: leader.members.map(\.score).min() ?? 0,
+                  copies: Set(leader.members.filter(\.copy).map(\.item.id)))
+        }.sorted { $0.extraBytes == $1.extraBytes ? $0.id < $1.id : $0.extraBytes > $1.extraBytes }
+    }
+
+    // MARK: - Verification
+
+    enum Verdict: Sendable { case copy, similar, different }
+    private struct Pair: Hashable { let a: String, b: String }
+
+    /// Groups, verifies the proposed pairs and regroups until every shown pair has been verified.
+    private static func checked(_ items: [Item], _ progress: @Sendable (Int, Int) -> Void) async throws -> [Group] {
+        var known = [Pair: Verdict]()
+        var round = 0
+        while true {
+            round += 1
+            // The last round drops what is still unverified: hiding a pair is safe, showing it is not.
+            let table = known, last = round > 6
+            let groups = try grouped(items) { table[Pair(a: $0.id, b: $1.id)] ?? ($0.kind == .photo && last ? .different : nil) }
+            let open = groups.filter { $0.kind == .photo }.flatMap { group in
+                group.items.dropFirst().filter { table[Pair(a: group.id, b: $0.id)] == nil }.map { (group.items[0], $0) }
+            }
+            if open.isEmpty { return groups }
+            let total = known.count + open.count
+            progress(known.count, total)
+            try await withThrowingTaskGroup(of: (Pair, Verdict).self) { tasks in
+                var queue = open[...]
+                func submit() {
+                    guard let (a, b) = queue.popFirst() else { return }
+                    tasks.addTask(priority: .userInitiated) {
+                        try Task.checkCancellation()
+                        return (Pair(a: a.id, b: b.id), await offload { verify(a, b) })
+                    }
+                }
+                for _ in 0..<8 { submit() }
+                while let (pair, verdict) = try await tasks.next() { 
+                    known[pair] = verdict
+                    progress(known.count, total)
+                    submit()
+                }
+            }
+        }
+    }
+
+    /// `copy` needs two independent proofs: no part stands out and the recognized characters are equal.
+    /// Heavy compression can hide one changed letter from either check alone, so doubt means `similar`.
+    static func verify(_ a: Item, _ b: Item) -> Verdict {
+        let side = min(2048, max(a.width, a.height), max(b.width, b.height))
+        guard let p = view(a, side), let q = view(b, side) else { return .different }
+        let gap = gap(p.pixels, q.pixels)
+        // On a screen or a page any visible difference is a different content.
+        let strict = a.look.exact || b.look.exact
+        if strict && gap.clear { return .different }
+        if !gap.clean && !a.look.text && !b.look.text { return .similar }
+        guard let left = p.words(), let right = q.words() else { return .similar }
+        if gap.clean && characters(left) == characters(right) { return .copy }
+        return strict || agree(left, right) ? .similar : .different
+    }
+
+    /// Characters without order or spacing: recognition splits lines unevenly, yet reads the same signs.
+    private static func characters(_ words: [String: Int]) -> [Character: Int] {
+        words.reduce(into: [:]) { out, word in for sign in word.key { out[sign, default: 0] += word.value } }
+    }
+
+    /// For threshold tuning.
+    static func measure(_ a: Item, _ b: Item) -> Gap? {
+        let side = min(2048, max(a.width, a.height), max(b.width, b.height))
+        guard let p = view(a, side), let q = view(b, side) else { return nil }
+        return gap(p.pixels, q.pixels)
+    }
+
+    /// One opened picture. A series compares the same file with many others, so a few stay in memory.
+    private final class View: @unchecked Sendable {
+        let pixels: [UInt8]
+        private let image: CGImage
+        private let lock = NSLock()
+        private var text: [String: Int]?
+
+        init(image: CGImage, pixels: [UInt8]) { self.image = image; self.pixels = pixels }
+
+        func words() -> [String: Int]? {
+            lock.withLock {
+                if text == nil { text = SimilarScan.words(image) }
+                return text
+            }
+        }
+    }
+
+    nonisolated(unsafe) private static let views: NSCache<NSString, View> = {
+        let cache = NSCache<NSString, View>()
+        cache.totalCostLimit = 300_000_000
+        return cache
+    }()
+
+    /// Both pictures are reduced to the size of the smaller one, so a compressed copy is judged fairly.
+    private static func view(_ item: Item, _ side: Int) -> View? {
+        guard FileIdentity(path: item.id) == item.identity else { return nil }
+        let key = "\(side)|\(item.identity)|\(item.id)" as NSString
+        if let known = views.object(forKey: key) { return known }
+        guard let image = picture(item, side), let pixels = pixels(image, 1024) else { return nil }
+        let view = View(image: image, pixels: pixels)
+        views.setObject(view, forKey: key, cost: pixels.count + image.bytesPerRow * image.height)
+        return view
+    }
+
+    private static func picture(_ item: Item, _ side: Int) -> CGImage? {
+        CGImageSourceCreateWithURL(item.url as CFURL, nil).flatMap { thumbnail($0, side) }
+    }
+
+    /// How far apart the parts of two pictures are, 0…255, in brightness or color.
+    /// An average over the whole picture hides a changed number; the worst part shows it.
+    struct Gap: Sendable {
+        /// The worst of 64×64 parts.
+        let worst: Float
+        /// The 12th worst: compression touches many parts alike, an edit stands out from this level.
+        let noise: Float
+        /// Nothing stands out: a compressed or resized copy.
+        var clean: Bool { worst <= 12 && worst <= max(1, noise * 2.2) }
+        /// Too large for compression alone.
+        var clear: Bool { worst > 20 || worst > max(3, noise * 2.6) }
+    }
+
+    /// A shift of one pixel is forgiven.
+    static func gap(_ p: [UInt8], _ q: [UInt8]) -> Gap {
+        let side = 1024, cell = 16, row = side * 4, size = cell * cell
+        var parts = [Float]()
+        parts.reserveCapacity(4096)
+        let shifts = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)]
+        p.withUnsafeBufferPointer { p in q.withUnsafeBufferPointer { q in
+            for top in stride(from: 0, to: side, by: cell) { for left in stride(from: 0, to: side, by: cell) {
+                if parts.last ?? 0 > 20 { return }
+                var best = Int.max
+                for (dx, dy) in shifts where best > size {
+                    var red = 0, green = 0, blue = 0, light = 0
+                    // Signed sums of 4×4 blocks: compression noise cancels itself out, a changed stroke does not.
+                    for blockY in stride(from: top, to: top + cell, by: 4) { for blockX in stride(from: left, to: left + cell, by: 4) {
+                        var r = 0, g = 0, b = 0
+                        for y in blockY..<blockY + 4 {
+                            let from = y * row, to = min(side - 1, max(0, y + dy)) * row
+                            for x in blockX..<blockX + 4 {
+                                let i = from + x * 4, j = to + min(side - 1, max(0, x + dx)) * 4
+                                r += Int(p[i]) - Int(q[j]); g += Int(p[i + 1]) - Int(q[j + 1]); b += Int(p[i + 2]) - Int(q[j + 2])
+                            }
+                        }
+                        red += abs(r); green += abs(g); blue += abs(b)
+                        light += abs(77 * r + 150 * g + 29 * b) >> 8
+                    } }
+                    // JPEG blurs color more than brightness, so color counts for half.
+                    best = min(best, max(light, max(red, green, blue) / 2))
+                }
+                parts.append(Float(best) / Float(cell * cell))
+            } }
+        } }
+        // An obvious difference ends the comparison early.
+        if let last = parts.last, last > 20 { return Gap(worst: last, noise: 0) }
+        parts.sort(by: >)
+        return Gap(worst: parts[0], noise: parts[11])
+    }
+
+    private static func pixels(_ image: CGImage, _ side: Int) -> [UInt8]? {
+        var out = [UInt8](repeating: 0, count: side * side * 4)
+        let ok = out.withUnsafeMutableBytes { raw -> Bool in
+            guard let c = CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            c.setFillColor(gray: 1, alpha: 1)
+            c.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            c.interpolationQuality = .high
+            c.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return ok ? out : nil
+    }
+
+    /// macOS prepares the text model once per app build, which can take a minute. Until then text counts
+    /// as unread, and unread text means a manual check, so waiting longer would not make results safer.
+    private final class Reader: @unchecked Sendable {
+        private let lock = NSLock()
+        private var preparing = false
+        private let queue = DispatchQueue(label: "CliCla.text", qos: .userInitiated, attributes: .concurrent)
+
+        func perform(_ request: VNRecognizeTextRequest, on image: CGImage) -> Bool {
+            guard lock.withLock({ !preparing }) else { return false }
+            let done = DispatchSemaphore(value: 0)
+            nonisolated(unsafe) let request = request
+            nonisolated(unsafe) var ok = false, finished = false
+            queue.async { [self] in
+                let read = (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil
+                lock.withLock { ok = read; finished = true; preparing = false }
+                done.signal()
+            }
+            _ = done.wait(timeout: .now() + 12)
+            return lock.withLock {
+                if !finished { preparing = true }
+                return finished && ok
+            }
+        }
+    }
+    private static let reader = Reader()
+
+    /// Words and numbers recognized on this Mac.
+    static func words(_ image: CGImage) -> [String: Int]? {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["ru-RU", "en-US"]
+        guard reader.perform(request, on: image) else { return nil }
+        var out = [String: Int]()
+        for line in request.results ?? [] {
+            guard let text = line.topCandidates(1).first, text.confidence >= 0.3 else { continue }
+            let plain = text.string.lowercased().map { "–—−".contains($0) ? "-" : $0 }
+            for token in plain.split(whereSeparator: { !$0.isLetter && !$0.isNumber && !"+-%".contains($0) }) {
+                out[String(token), default: 0] += 1
+            }
+        }
+        return out
+    }
+
+    /// Separate shots of one scene: distant signs are read unevenly, so only a clear conflict counts.
+    static func agree(_ a: [String: Int], _ b: [String: Int]) -> Bool {
+        var common = 0, all = 0
+        for key in Set(a.keys).union(b.keys) {
+            common += min(a[key] ?? 0, b[key] ?? 0)
+            all += max(a[key] ?? 0, b[key] ?? 0)
+        }
+        return all < 4 || common * 2 >= all
+    }
+
+    /// Photos: more pixels, then the larger file. Text: the latest version.
+    static func better(_ a: Item, _ b: Item) -> Bool {
+        if a.kind != b.kind { return a.kind == .photo }
+        if a.kind == .photo {
+            if a.pixels != b.pixels { return a.pixels > b.pixels }
+            if a.bytes != b.bytes { return a.bytes > b.bytes }
+        }
+        if a.modified != b.modified { return a.modified > b.modified }
+        return a.url.path < b.url.path
+    }
+
+    // MARK: - Removal
+
+    /// Checked right before the move: at least one untouched file of every affected group stays.
+    static func canRemove(_ paths: Set<String>, from groups: [Group]) -> Bool {
+        var covered = Set<String>()
+        for group in groups {
+            let chosen = group.items.filter { paths.contains($0.id) }
+            guard !chosen.isEmpty else { continue }
+            func unchanged(_ item: Item) -> Bool { FileIdentity(path: item.id) == item.identity }
+            guard group.items.contains(where: { !paths.contains($0.id) && unchanged($0) }),
+                  chosen.allSatisfy(unchanged) else { return false }
+            covered.formUnion(chosen.map(\.id))
+        }
+        return covered == paths
     }
 }

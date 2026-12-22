@@ -65,8 +65,7 @@ struct VMImagesView: View {
             )
 
             if items.isEmpty && vm.isScanningVMs {
-                ProgressView(t("Поиск…", "Searching…"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NeoLoading(title: t("Поиск…", "Searching…"))
             } else if items.isEmpty {
                 NeoEmptyState(
                     glyph: .monitor,
@@ -135,26 +134,12 @@ struct VMImagesView: View {
                 await vm.scanVMImages()
             }
         }
-        .alert(t("Перенести образ VM в Корзину?", "Move VM image to Trash?"), isPresented: Binding(
-            get: { vmPendingTrash != nil },
-            set: { if !$0 { vmPendingTrash = nil } }
-        )) {
-            Button(t("Отмена", "Cancel"), role: .cancel) { vmPendingTrash = nil }
-            if let rec = vmPendingTrash {
-                Button(
-                    t("В Корзину (\(ByteFormat.string(rec.allocatedBytes, approximate: true)))", "Move to Trash (\(ByteFormat.string(rec.allocatedBytes, approximate: true)))"),
-                    role: .destructive
-                ) {
-                    Task {
-                        await vm.trashVMImage(rec)
-                        vmPendingTrash = nil
-                    }
-                }
-            }
-        } message: {
-            if let rec = vmPendingTrash {
-                Text("\(rec.hypervisor.rawValue): \(rec.name)")
-            }
+        .neoConfirm(t("Перенести образ ВМ в Корзину?", "Move VM image to Trash?"), isPresented: Binding(
+            get: { vmPendingTrash != nil }, set: { if !$0 { vmPendingTrash = nil } }),
+            confirm: t("В Корзину", "Move to Trash") + " (\(ByteFormat.string(vmPendingTrash?.allocatedBytes ?? 0, approximate: true)))",
+            language: vm.language,
+            message: vmPendingTrash.map { "\($0.hypervisor.rawValue): \($0.name)" } ?? "") {
+            if let rec = vmPendingTrash { Task { await vm.trashVMImage(rec) } }
         }
     }
 }
