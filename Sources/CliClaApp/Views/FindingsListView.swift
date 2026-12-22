@@ -103,7 +103,7 @@ struct FindingsListView: View {
                         "В категории «\(L10n.riskTitle(risk, lang: vm.language))» ничего не найдено.",
                         "Nothing found in \"\(L10n.riskTitle(risk, lang: vm.language))\"."
                     ),
-                    actionTitle: vm.report == nil ? t("СКАНИРОВАТЬ ДИСК", "SCAN DISK") : nil,
+                    actionTitle: vm.report == nil ? t("Сканировать диск", "Scan disk") : nil,
                     actionDisabled: vm.isScanning || vm.isCleaning,
                     action: vm.report == nil ? { Task { await vm.runScan() } } : nil
                 )
@@ -240,11 +240,11 @@ struct GrayZoneView: View {
                 metric: nodes.isEmpty ? nil : "\(nodes.count) · \(ByteFormat.string(totalBytes))",
                 accent: NeoTheme.cobalt
             ) {
-                NeoButton(title: t("JSON-БУФЕР", "PAYLOAD"), icon: .eye, variant: .secondary, compact: true) {
+                NeoButton(title: t("JSON-буфер", "Payload"), icon: .eye, variant: .secondary, compact: true) {
                     vm.showPayloadInspector = true
                 }
                 NeoButton(
-                    title: vm.isAnalyzingAI ? t("АНАЛИЗ...", "ANALYZING...") : t("AI-ТРИАЖ", "AI TRIAGE"),
+                    title: vm.isAnalyzingAI ? t("Анализ...", "Analyzing...") : t("AI-триаж", "AI triage"),
                     icon: .chip,
                     variant: .primary,
                     compact: true,
@@ -318,16 +318,18 @@ struct GrayZoneView: View {
                     .padding(18)
                 }
             } else {
+                // The quick cache check does not look for unclassified folders.
+                let audited = vm.report != nil && !vm.cacheReport
                 NeoEmptyState(
                     glyph: .folderQuestion,
-                    title: t("Серая зона пуста", "Gray Zone Is Empty"),
-                    description: vm.report != nil ? t("Нераспознанных папок не найдено.", "No unclassified folders were found.") : t(
+                    title: audited ? t("Серая зона пуста", "Gray Zone Is Empty") : t("Серая зона не проверена", "Gray Zone Not Checked"),
+                    description: audited ? t("Нераспознанных папок не найдено.", "No unclassified folders were found.") : t(
                         "Запустите аудит диска, чтобы увидеть нераспознанные крупные папки.",
                         "Run a disk audit to list unclassified large folders."
                     ),
-                    actionTitle: vm.report == nil ? t("СКАНИРОВАТЬ ДИСК", "SCAN DISK") : nil,
+                    actionTitle: audited ? nil : t("Сканировать диск", "Scan disk"),
                     actionDisabled: vm.isScanning || vm.isCleaning,
-                    action: vm.report == nil ? { Task { await vm.runScan() } } : nil
+                    action: audited ? nil : { Task { await vm.runScan() } }
                 )
             }
         }

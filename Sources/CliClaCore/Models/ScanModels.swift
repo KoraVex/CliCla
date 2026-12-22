@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public enum RiskLevel: String, Codable, Sendable, CaseIterable, Comparable {
     case safe = "A"
@@ -350,6 +351,20 @@ public extension Array where Element == Finding {
 }
 
 public enum ByteFormat {
+    private static let english = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+    private static let units = [("ТБ", "TB"), ("ГБ", "GB"), ("МБ", "MB"), ("КБ", "KB"), ("Б", "B")]
+
+    /// The app has its own language setting. nil keeps the system units.
+    public static func useEnglishUnits(_ value: Bool?) { english.withLock { $0 = value } }
+
+    static func localized(_ text: String, english: Bool?) -> String {
+        guard let english else { return text }
+        for (ru, en) in units where text.hasSuffix(english ? ru : en) {
+            return text.dropLast((english ? ru : en).count) + (english ? en : ru)
+        }
+        return text
+    }
+
     public static func delta(_ bytes: Int64) -> String {
         let sign = bytes < 0 ? "−" : bytes > 0 ? "+" : ""
         return sign + string(Int64(clamping: bytes.magnitude))
@@ -359,7 +374,7 @@ public enum ByteFormat {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
         formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB, .useTB]
-        let formatted = formatter.string(fromByteCount: max(0, bytes))
+        let formatted = localized(formatter.string(fromByteCount: max(0, bytes)), english: english.withLock { $0 })
         return approximate ? "~\(formatted)" : formatted
     }
 }

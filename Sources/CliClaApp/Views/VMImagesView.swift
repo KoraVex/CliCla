@@ -34,7 +34,7 @@ struct VMImagesView: View {
                 accent: NeoTheme.cobalt
             ) {
                 NeoButton(
-                    title: vm.isScanningVMs ? t("СКАН...", "SCAN...") : t("Обновить", "Refresh"),
+                    title: vm.isScanningVMs ? t("Ищу...", "Scanning...") : t("Обновить", "Refresh"),
                     icon: .refresh,
                     variant: .primary,
                     compact: true,
@@ -45,13 +45,10 @@ struct VMImagesView: View {
             }
 
             HStack {
-                Picker(t("Гипервизор", "Hypervisor"), selection: $selectedHypervisor) {
-                    Text(t("Все", "All")).tag(Optional<VMHypervisor>.none)
-                    ForEach(VMHypervisor.allCases) { hv in
-                        Text(hv.rawValue).tag(Optional(hv))
-                    }
-                }
-                .frame(maxWidth: 240)
+                NeoSelect(label: t("Гипервизор", "Hypervisor"),
+                          options: [(Optional<VMHypervisor>.none, t("Все", "All"))]
+                              + VMHypervisor.allCases.map { (Optional($0), $0.rawValue) },
+                          selection: $selectedHypervisor)
                 Spacer()
             }
             .padding(.horizontal, 18)
@@ -113,7 +110,7 @@ struct VMImagesView: View {
                                     .help(t("Показать в Finder", "Reveal in Finder"))
 
                                     NeoButton(
-                                        title: t("УДАЛИТЬ", "TRASH"),
+                                        title: t("В Корзину", "Trash"),
                                         icon: .trash,
                                         variant: .danger,
                                         compact: true,

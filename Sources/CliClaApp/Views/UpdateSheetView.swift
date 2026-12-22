@@ -25,7 +25,7 @@ struct UpdateSheetView: View {
                     .foregroundStyle(NeoTheme.inkMuted)
                 }
                 Spacer()
-                NeoButton(title: t("ЗАКРЫТЬ", "CLOSE"), icon: .close, variant: .secondary, compact: true) {
+                NeoButton(title: t("Закрыть", "Close"), icon: .close, variant: .secondary, compact: true) {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
@@ -43,7 +43,7 @@ struct UpdateSheetView: View {
                                 ))
                                 .font(NeoTheme.body(12))
                                 Spacer()
-                                NeoButton(title: t("ПЕРЕЗАПУСТИТЬ", "RESTART"), variant: .primary, compact: true) {
+                                NeoButton(title: t("Перезапустить", "Restart"), variant: .primary, compact: true) {
                                     vm.relaunchInstalledApp()
                                 }
                             }
@@ -61,11 +61,11 @@ struct UpdateSheetView: View {
                                     .background(NeoTheme.surfaceInset)
                                     .overlay(Rectangle().strokeBorder(NeoTheme.border, lineWidth: 1.5))
 
-                                NeoButton(title: t("ВЫБРАТЬ", "BROWSE"), variant: .secondary, compact: true) {
+                                NeoButton(title: t("Выбрать", "Browse"), variant: .secondary, compact: true) {
                                     vm.pickSourceRepoFolder()
                                 }
                                 NeoButton(
-                                    title: t("ПРОВЕРИТЬ", "CHECK"),
+                                    title: t("Проверить", "Check"),
                                     icon: .refresh,
                                     variant: .secondary,
                                     compact: true,
@@ -97,8 +97,8 @@ struct UpdateSheetView: View {
                                     Spacer()
                                     NeoButton(
                                         title: vm.isUpdatingApp
-                                            ? t("ОБНОВЛЕНИЕ...", "UPDATING...")
-                                            : (check.updateAvailable ? t("ОБНОВИТЬ И ПЕРЕЗАПУСТИТЬ", "UPDATE & RESTART") : t("ПЕРЕСОБРАТЬ", "REBUILD")),
+                                            ? t("Обновляю...", "Updating...")
+                                            : (check.updateAvailable ? t("Обновить и перезапустить", "Update & restart") : t("Пересобрать", "Rebuild")),
                                         icon: .update,
                                         variant: .primary,
                                         compact: true,
@@ -136,7 +136,7 @@ struct UpdateSheetView: View {
                                     .overlay(Rectangle().strokeBorder(NeoTheme.border, lineWidth: 1.5))
 
                                 NeoButton(
-                                    title: t("ПРОВЕРИТЬ GITHUB", "CHECK GITHUB"),
+                                    title: t("Проверить GitHub", "Check GitHub"),
                                     variant: .secondary,
                                     compact: true,
                                     disabled: vm.isCheckingUpdates
@@ -164,7 +164,7 @@ struct UpdateSheetView: View {
                                     Spacer()
                                     if info.assetDownloadURL?.lowercased().hasSuffix(".zip") == true {
                                         NeoButton(
-                                            title: vm.isUpdatingApp ? t("УСТАНОВКА...", "INSTALLING...") : t("УСТАНОВИТЬ \(info.tagName)", "INSTALL \(info.tagName)"),
+                                            title: vm.isUpdatingApp ? t("Устанавливаю...", "Installing...") : t("Установить \(info.tagName)", "Install \(info.tagName)"),
                                             variant: .primary,
                                             compact: true,
                                             disabled: vm.isUpdatingApp
@@ -194,7 +194,7 @@ struct UpdateSheetView: View {
             }
         }
         .padding(20)
-        .frame(width: 720, height: 530)
+        .frame(width: 720).frame(maxHeight: 530).fixedSize(horizontal: false, vertical: true)
         .neoSheet()
         .task {
             await vm.checkLocalRepoUpdate()

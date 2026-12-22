@@ -276,7 +276,7 @@ struct MainContentView: View {
             }
 
             NeoButton(
-                title: "\(t("ОЧИСТИТЬ", "CLEAN")) (\(vm.selectedFindings.count) · \(ByteFormat.string(vm.selectedBytes, approximate: true)))",
+                title: "\(t("Очистить", "Clean up")) (\(vm.selectedFindings.count) · \(ByteFormat.string(vm.selectedBytes, approximate: true)))",
                 icon: .trash,
                 variant: .danger,
                 compact: false,

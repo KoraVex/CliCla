@@ -58,7 +58,7 @@ struct CleanupConfirmationSheet: View {
             Text(t("Указан объём объектов или оценка утилиты. Корзина занимает место до её очистки. Общие блоки APFS и фоновая запись влияют на результат.",
                    "Item size or utility estimate. Trash uses space until emptied. Shared APFS blocks and background writes affect the result."))
                 .font(NeoTheme.body(12)).foregroundStyle(NeoTheme.inkMuted)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 20).padding(.bottom, 14)
             ViewThatFits(in: .vertical) {
                 sectionList.fixedSize(horizontal: false, vertical: true)
                 ScrollView { sectionList }

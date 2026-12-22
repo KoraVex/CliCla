@@ -34,7 +34,7 @@ struct AIModelsView: View {
                 accent: NeoTheme.teal
             ) {
                 NeoButton(
-                    title: vm.isScanningAIModels ? t("СКАН...", "SCAN...") : t("Обновить", "Refresh"),
+                    title: vm.isScanningAIModels ? t("Ищу...", "Scanning...") : t("Обновить", "Refresh"),
                     icon: .refresh,
                     variant: .primary,
                     compact: true,
@@ -107,7 +107,7 @@ struct AIModelsView: View {
                                     .help(t("Показать в Finder", "Reveal in Finder"))
 
                                     NeoButton(
-                                        title: (model.ollamaModelTag != nil ? "OLLAMA RM" : t("УДАЛИТЬ", "TRASH")),
+                                        title: (model.ollamaModelTag != nil ? "ollama rm" : t("В Корзину", "Trash")),
                                         icon: .trash,
                                         variant: .danger,
                                         compact: true,

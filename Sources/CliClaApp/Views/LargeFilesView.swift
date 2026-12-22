@@ -80,10 +80,12 @@ struct LargeFilesView: View {
                             Task { await vm.scanLargeFiles() }
                         }
                     }
-                } label: { Label(t("Папки", "Folders") + " +\(vm.extraRoots.count)", systemImage: "folder") }
-                .fixedSize().disabled(vm.isScanningLargeFiles)
+                } label: {
+                    NeoMenuFace(title: t("Папки", "Folders") + (vm.extraRoots.isEmpty ? "" : " +\(vm.extraRoots.count)"), icon: .folder)
+                }
+                .neoMenu().disabled(vm.isScanningLargeFiles)
                 NeoButton(
-                    title: vm.isScanningLargeFiles ? t("СКАН...", "SCAN...") : t("Сканировать", "Scan"),
+                    title: vm.isScanningLargeFiles ? t("Ищу...", "Scanning...") : t("Сканировать", "Scan"),
                     icon: .refresh,
                     variant: .primary,
                     compact: true,
@@ -99,33 +101,22 @@ struct LargeFilesView: View {
                     NeoSearchField(text: $searchText, placeholder: t("Поиск по имени или пути...", "Search name or path..."))
                         .frame(maxWidth: 280)
 
-                    Picker(t("Размер", "Size"), selection: $vm.largeFileMinMB) {
-                        Text("≥ 50 MB").tag(50)
-                        Text("≥ 100 MB").tag(100)
-                        Text("≥ 250 MB").tag(250)
-                        Text("≥ 500 MB").tag(500)
-                        Text("≥ 1 GB").tag(1024)
-                    }
-                    .frame(maxWidth: 160)
+                    NeoSelect(label: t("Размер", "Size"), options: [50, 100, 250, 500, 1024].map {
+                        ($0, $0 < 1024 ? "≥ \($0) " + t("МБ", "MB") : "≥ 1 " + t("ГБ", "GB"))
+                    }, selection: $vm.largeFileMinMB)
                     .onChange(of: vm.largeFileMinMB) { _, _ in
                         Task { await vm.scanLargeFiles() }
                     }
 
-                    Picker(t("Возраст", "Age"), selection: $minAgeDays) {
-                        Text(t("Любой", "Any")).tag(0)
-                        Text(t("> 30 дн.", "> 30d")).tag(30)
-                        Text(t("> 90 дн.", "> 90d")).tag(90)
-                        Text(t("> 1 года", "> 1y")).tag(365)
-                    }
-                    .frame(maxWidth: 150)
+                    NeoSelect(label: t("Возраст", "Age"), options: [
+                        (0, t("Любой", "Any")), (30, t("> 30 дн.", "> 30d")),
+                        (90, t("> 90 дн.", "> 90d")), (365, t("> 1 года", "> 1y"))
+                    ], selection: $minAgeDays)
 
-                    Picker(t("Тип", "Kind"), selection: $selectedCategory) {
-                        Text(t("Все типы", "All")).tag(Optional<LargeFileCategory>.none)
-                        ForEach(LargeFileCategory.allCases) { cat in
-                            Text(categoryLabel(cat)).tag(Optional(cat))
-                        }
-                    }
-                    .frame(width: 205)
+                    NeoSelect(label: t("Тип", "Kind"),
+                              options: [(Optional<LargeFileCategory>.none, t("Все типы", "All"))]
+                                  + LargeFileCategory.allCases.map { (Optional($0), categoryLabel($0)) },
+                              selection: $selectedCategory)
 
                     Spacer()
                 }
@@ -140,11 +131,11 @@ struct LargeFilesView: View {
                             inverted: true
                         )
                         Spacer()
-                        NeoButton(title: t("СНЯТЬ", "CLEAR"), variant: .secondary, compact: true) {
+                        NeoButton(title: t("Снять выбор", "Clear"), variant: .secondary, compact: true) {
                             selectedIDs.removeAll()
                         }
                         NeoButton(
-                            title: t("В КОРЗИНУ (\(selectedRecords.count))", "TRASH (\(selectedRecords.count))"),
+                            title: t("В Корзину (\(selectedRecords.count))", "Trash (\(selectedRecords.count))"),
                             icon: .trash,
                             variant: .danger,
                             compact: true,
@@ -238,7 +229,7 @@ struct LargeFilesView: View {
                                     .help(t("Показать в Finder", "Reveal in Finder"))
 
                                     NeoButton(
-                                        title: t("УДАЛИТЬ", "TRASH"),
+                                        title: t("В Корзину", "Trash"),
                                         icon: .trash,
                                         variant: .danger,
                                         compact: true,

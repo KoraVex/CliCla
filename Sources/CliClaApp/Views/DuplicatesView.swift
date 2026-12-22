@@ -44,7 +44,7 @@ struct DuplicatesView: View {
                 accent: NeoTheme.cobalt
             ) {
                 NeoButton(
-                    title: vm.isScanningDuplicates ? t("ПОИСК...", "SCANNING...") : t("НАЙТИ ДУБЛИКАТЫ", "FIND DUPLICATES"),
+                    title: vm.isScanningDuplicates ? t("Ищу...", "Scanning...") : t("Найти дубликаты", "Find duplicates"),
                     icon: .duplicates,
                     variant: .primary,
                     compact: true,
@@ -86,7 +86,7 @@ struct DuplicatesView: View {
 
                     Spacer()
 
-                    NeoButton(title: t("ВЫБРАТЬ КОПИИ", "SELECT COPIES"), variant: .secondary, compact: true) {
+                    NeoButton(title: t("Выбрать копии", "Select copies"), variant: .secondary, compact: true) {
                         let copies = vm.duplicateGroups
                             .flatMap(\.files)
                             .filter { !$0.isSuggestedKeep && !$0.isReadOnly }
@@ -94,12 +94,12 @@ struct DuplicatesView: View {
                         selectedPaths = Set(copies)
                     }
 
-                    NeoButton(title: t("СНЯТЬ", "CLEAR"), variant: .secondary, compact: true, disabled: selectedPaths.isEmpty) {
+                    NeoButton(title: t("Снять выбор", "Clear"), variant: .secondary, compact: true, disabled: selectedPaths.isEmpty) {
                         selectedPaths.removeAll()
                     }
 
                     NeoButton(
-                        title: t("В КОРЗИНУ (\(selectedItems.count) · \(ByteFormat.string(selectedBytes)))", "TRASH (\(selectedItems.count) · \(ByteFormat.string(selectedBytes)))"),
+                        title: t("В Корзину (\(selectedItems.count) · \(ByteFormat.string(selectedBytes)))", "Trash (\(selectedItems.count) · \(ByteFormat.string(selectedBytes)))"),
                         icon: .trash,
                         variant: .danger,
                         compact: true,

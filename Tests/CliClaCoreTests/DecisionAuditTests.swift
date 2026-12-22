@@ -80,4 +80,12 @@ extension DecisionAuditTests {
         try FileManager.default.createDirectory(at: home.appendingPathComponent(".git"), withIntermediateDirectories: false)
         XCTAssertTrue(ContextEnricher.protectedByRepository(url.path))
     }
+
+    func testSizeUnitsFollowTheChosenLanguage() {
+        XCTAssertEqual(ByteFormat.localized("25.3 ГБ", english: true), "25.3 GB")
+        XCTAssertEqual(ByteFormat.localized("25.3 GB", english: false), "25.3 ГБ")
+        XCTAssertEqual(ByteFormat.localized("12 Б", english: true), "12 B")
+        XCTAssertEqual(ByteFormat.localized("12 KB", english: true), "12 KB")
+        XCTAssertEqual(ByteFormat.localized("12 КБ", english: nil), "12 КБ")
+    }
 }

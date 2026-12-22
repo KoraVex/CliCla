@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: - Confirmation
@@ -47,6 +48,32 @@ struct NeoConfirm: ViewModifier {
     }
 }
 
+/// macOS puts its own rounded blur behind a sheet even when the presentation background is clear.
+private struct NeoSheetBackdrop: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Probe() }
+    func updateNSView(_ view: NSView, context: Context) { (view as? Probe)?.strip() }
+
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            strip()
+            DispatchQueue.main.async { [weak self] in self?.strip() }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func strip() {
+            // Only a real sheet: the same view in a normal window must not change that window.
+            guard let window, window.sheetParent != nil else { return }
+            window.backgroundColor = .clear
+            window.hasShadow = false
+            for case let blur as NSVisualEffectView in window.contentView?.superview?.subviews ?? [] {
+                blur.isHidden = true
+            }
+        }
+    }
+}
+
 extension View {
     /// Square frame with a hard shadow, the same as every panel. The system sheet is round and borderless.
     func neoSheet() -> some View {
@@ -55,6 +82,7 @@ extension View {
             .background(Rectangle().fill(NeoTheme.shadow).offset(x: 6, y: 6))
             .padding(12)
             .presentationBackground(.clear)
+            .background(NeoSheetBackdrop())
     }
 
     func neoConfirm(_ title: String, isPresented: Binding<Bool>, confirm: String, glyph: NeoGlyph = .trash,

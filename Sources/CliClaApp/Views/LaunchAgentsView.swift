@@ -31,7 +31,9 @@ struct LaunchAgentsView: View {
                 }
             }
 
-            if vm.launchAgents.isEmpty {
+            if !vm.launchAgentsLoaded {
+                NeoLoading(title: t("Поиск…", "Searching…"))
+            } else if vm.launchAgents.isEmpty {
                 NeoEmptyState(
                     glyph: .bolt,
                     title: t("Агентов не найдено", "No Launch Agents Found"),
@@ -92,7 +94,7 @@ struct LaunchAgentsView: View {
                                     .help(t("Показать в Finder", "Reveal in Finder"))
 
                                     NeoButton(
-                                        title: t("ВЫГРУЗИТЬ", "UNLOAD"),
+                                        title: t("Выгрузить", "Unload"),
                                         icon: .trash,
                                         variant: .danger,
                                         compact: true

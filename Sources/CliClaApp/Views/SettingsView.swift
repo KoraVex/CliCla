@@ -15,13 +15,10 @@ struct SettingsView: View {
                 title: t("Настройки", "Settings"),
                 subtitle: t("Настройте проверку диска и поведение приложения.", "Customize disk checks and app behavior.")
             ) {
-                Picker(t("Раздел настроек", "Settings section"), selection: $vm.settingsPage) {
-                    Text(t("Основные", "General")).tag(SettingsPage.general)
-                    Text(t("Анализ AI", "AI analysis")).tag(SettingsPage.ai)
-                    Text(t("Защита", "Safety")).tag(SettingsPage.safety)
-                    Text(t("Автоматизация", "Automation")).tag(SettingsPage.automation)
-                }
-                .labelsHidden().pickerStyle(.segmented).fixedSize()
+                NeoSegments(options: [
+                    (.general, t("Основные", "General")), (.ai, t("Анализ AI", "AI analysis")),
+                    (.safety, t("Защита", "Safety")), (.automation, t("Автоматизация", "Automation"))
+                ], selection: $vm.settingsPage)
             }
 
             ScrollView {
@@ -73,7 +70,7 @@ struct SettingsView: View {
                                         .foregroundStyle(NeoTheme.inkMuted)
                                     }
                                     Spacer()
-                                    NeoButton(title: t("ОТКРЫТЬ", "OPEN"), variant: .secondary, compact: true) {
+                                    NeoButton(title: t("Открыть", "Open"), variant: .secondary, compact: true) {
                                         vm.exportDefaultRulesAndReveal()
                                     }
                                 }
@@ -90,14 +87,10 @@ struct SettingsView: View {
                                     Text(t("Напоминания об очистке", "Clean Reminders"))
                                         .font(NeoTheme.body(12.5))
                                     Spacer()
-                                    Picker("", selection: $vm.reminderCadence) {
-                                        Text(t("Выключено", "Off")).tag(CleanReminderCadence.off)
-                                        Text(t("Раз в неделю", "Weekly")).tag(CleanReminderCadence.weekly)
-                                        Text(t("Раз в 2 недели", "Every 2 Weeks")).tag(CleanReminderCadence.biweekly)
-                                        Text(t("Раз в месяц", "Monthly")).tag(CleanReminderCadence.monthly)
-                                    }
-                                    .labelsHidden()
-                                    .frame(maxWidth: 180)
+                                    NeoSelect(label: t("Напоминания об очистке", "Clean Reminders"), showsLabel: false, options: [
+                                        (.off, t("Выключено", "Off")), (.weekly, t("Раз в неделю", "Weekly")),
+                                        (.biweekly, t("Раз в 2 недели", "Every 2 weeks")), (.monthly, t("Раз в месяц", "Monthly"))
+                                    ], selection: $vm.reminderCadence)
                                 }
                             }
                         }
@@ -118,12 +111,9 @@ struct SettingsView: View {
                                     Text(t("Провайдер", "Provider"))
                                         .font(NeoTheme.label(11.5))
                                         .frame(width: 110, alignment: .leading)
-                                    Picker("", selection: $vm.aiConfig.provider) {
-                                        ForEach(AIProviderKind.allCases) { p in
-                                            Text(p.displayName).tag(p)
-                                        }
-                                    }
-                                    .labelsHidden()
+                                    NeoSelect(label: t("Провайдер", "Provider"), showsLabel: false,
+                                              options: AIProviderKind.allCases.map { ($0, $0.displayName) },
+                                              selection: $vm.aiConfig.provider)
                                 }
 
                                 fieldRow(t("Адрес API", "Endpoint URL"), text: $vm.aiConfig.endpointURL)
@@ -186,7 +176,7 @@ struct SettingsView: View {
                                                     .font(NeoTheme.micro(11))
                                                     .lineLimit(1)
                                                 Spacer()
-                                                NeoButton(title: t("ВЕРНУТЬ", "RESTORE"), variant: .secondary, compact: true) {
+                                                NeoButton(title: t("Вернуть", "Restore"), variant: .secondary, compact: true) {
                                                     vm.restoreIgnoredPath(path)
                                                 }
                                             }

@@ -27,7 +27,7 @@ struct PayloadInspectorSheet: View {
                     }
                 }
                 Spacer()
-                NeoButton(title: t("ЗАКРЫТЬ", "CLOSE"), icon: .close, variant: .secondary, compact: true) {
+                NeoButton(title: t("Закрыть", "Close"), icon: .close, variant: .secondary, compact: true) {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)

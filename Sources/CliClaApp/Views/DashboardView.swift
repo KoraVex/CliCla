@@ -252,10 +252,10 @@ struct DashboardView: View {
                     .foregroundStyle(NeoTheme.inkMuted)
                 }
                 Spacer()
-                NeoButton(title: t("JSON-БУФЕР", "PAYLOAD"), icon: .eye, variant: .secondary, compact: true) {
+                NeoButton(title: t("JSON-буфер", "Payload"), icon: .eye, variant: .secondary, compact: true) {
                     vm.showPayloadInspector = true
                 }
-                NeoButton(title: t("ОТКРЫТЬ", "OPEN"), variant: .primary, compact: true) {
+                NeoButton(title: t("Открыть", "Open"), variant: .primary, compact: true) {
                     vm.selectedSection = .grayZone
                 }
             }

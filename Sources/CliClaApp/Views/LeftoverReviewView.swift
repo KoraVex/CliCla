@@ -24,26 +24,33 @@ struct LeftoverReviewView: View {
             } else if let results {
                 Text(t("Идентификаторы", "Identifiers") + " · \(results.count) · " + ByteFormat.string(results.reduce(0) { $0 + $1.bytes }))
                 if results.isEmpty { Text(t("Подходящие папки не найдены.", "No matching folders found.")) }
-                List(results) { group in
-                    VStack(alignment: .leading) {
-                        Text(group.id).bold()
-                        if group.includesHTTPState {
-                            Text(t("Защищённая база HTTP. Может принадлежать встроенному компоненту. Оставьте её на месте.", "Protected HTTP database. An embedded component may own it. Keep in place."))
-                                .font(NeoTheme.micro(11)).foregroundStyle(NeoTheme.inkMuted)
-                        }
-                        ForEach(group.entries) { node in
-                            HStack {
-                                Text((node.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
-                                Spacer()
-                                Text(ByteFormat.string(node.allocatedBytes))
-                                NeoButton(title: "Finder", compact: true) {
-                                    guard let id = node.scannedIdentity, FileIdentity(path: node.path) == id,
-                                          !vm.orchestrator.ignoreStore.isIgnored(node.path) else { reload += 1; return }
-                                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: node.path)])
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(results) { group in
+                            NeoRowCard {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(group.id).font(NeoTheme.heading(12.5))
+                                    if group.includesHTTPState {
+                                        Text(t("Защищённая база HTTP. Может принадлежать встроенному компоненту. Оставьте её на месте.", "Protected HTTP database. An embedded component may own it. Keep in place."))
+                                            .font(NeoTheme.micro(11)).foregroundStyle(NeoTheme.inkMuted)
+                                    }
+                                    ForEach(group.entries) { node in
+                                        HStack {
+                                            Text((node.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
+                                            Spacer()
+                                            Text(ByteFormat.string(node.allocatedBytes))
+                                            NeoButton(title: "Finder", compact: true) {
+                                                guard let id = node.scannedIdentity, FileIdentity(path: node.path) == id,
+                                                      !vm.orchestrator.ignoreStore.isIgnored(node.path) else { reload += 1; return }
+                                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: node.path)])
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }.padding(.vertical, 5)
+                    }
+                    .padding(.trailing, 4).padding(.bottom, 4)
                 }
             } else {
                 Text(t("Проверка неполная. Проверьте права доступа и список исключений.", "Incomplete check. Check permissions and exclusions."))

@@ -188,10 +188,10 @@ struct AutomationView: View {
                     Text(t("Следующая проверка", "Next check") + " · " + active.last.addingTimeInterval(Double(active.days)*86400).formatted())
                     ForEach(active.paths.sorted(), id: \.self) { Text($0).font(NeoTheme.micro(11)) }
                 }
-                Picker(t("Интервал", "Interval"), selection: $days) {
-
-                    ForEach([1,7,30], id: \.self) { Text("\($0) " + t("дн.", "days")).tag($0) }
-                }.pickerStyle(.segmented)
+                HStack(spacing: 10) {
+                    Text(t("Интервал", "Interval")).font(NeoTheme.label(11)).foregroundStyle(NeoTheme.inkMuted)
+                    NeoSegments(options: [1, 7, 30].map { ($0, "\($0) " + t("дн.", $0 == 1 ? "day" : "days")) }, selection: $days)
+                }
                 Text(t("Только графические кэши и кэши скомпилированного кода закрытых приложений после 7 дней без изменений. Неизвестные файлы блокируют перенос всей папки.", "Only graphics and compiled code caches of closed apps after 7 idle days. Unknown files block the entire folder."))
                 HStack {
                     NeoButton(title: t("Предпросмотр", "Preview"), compact: true) {

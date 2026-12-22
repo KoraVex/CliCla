@@ -135,7 +135,10 @@ public final class CleanerViewModel {
         }
     }
     public var language: AppLanguage {
-        didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey) }
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey)
+            ByteFormat.useEnglishUnits(language == .en)
+        }
     }
 
     // v1.1 - v1.7: Uninstaller, LaunchAgents, Monitor, Dual Updater, Large Files, Project Artifacts, Space Lens, Duplicates, AI Models
@@ -168,6 +171,7 @@ public final class CleanerViewModel {
         didSet { UserDefaults.standard.set(reminderCadence.rawValue, forKey: Self.reminderCadenceKey) }
     }
     public var launchAgents: [LaunchAgentItem] = []
+    public private(set) var launchAgentsLoaded = false
     public var launchAtLogin: Bool = false
     public var rulesExportMessage: String?
 
@@ -238,12 +242,9 @@ public final class CleanerViewModel {
             self.reminderCadence = .off
         }
         self.ignoredPaths = orchestrator.ignoreStore.loadPaths()
-        if let raw = UserDefaults.standard.string(forKey: Self.languageKey),
-           let savedLang = AppLanguage(rawValue: raw) {
-            self.language = savedLang
-        } else {
-            self.language = .ru
-        }
+        let savedLang = UserDefaults.standard.string(forKey: Self.languageKey).flatMap(AppLanguage.init) ?? .ru
+        self.language = savedLang
+        ByteFormat.useEnglishUnits(savedLang == .en)
         if Bundle.main.bundleIdentifier != nil {
             self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }
@@ -306,6 +307,7 @@ public final class CleanerViewModel {
             mgr.listUserAgents()
         }.value
         self.launchAgents = agents
+        launchAgentsLoaded = true
     }
 
     public func removeLaunchAgent(_ agent: LaunchAgentItem) async {

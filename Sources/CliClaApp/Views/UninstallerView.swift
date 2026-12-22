@@ -44,7 +44,7 @@ struct UninstallerView: View {
                 NeoButton(title: t("Остатки…", "Leftovers…"), compact: true) { reviewingLeftovers = true }
                     .disabled(vm.isScanningApps || vm.isCleaning)
                 NeoButton(
-                    title: vm.isScanningApps ? t("СКАН...", "SCAN...") : t("Обновить", "Refresh"),
+                    title: vm.isScanningApps ? t("Ищу...", "Scanning...") : t("Обновить", "Refresh"),
                     icon: .refresh,
                     variant: .secondary,
                     compact: true,
@@ -190,7 +190,7 @@ struct UninstallerView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            NeoButton(title: t("ОТКРЫТЬ", "FINDER"), icon: .folder, variant: .secondary, compact: true) {
+                            NeoButton(title: t("Открыть", "Finder"), icon: .folder, variant: .secondary, compact: true) {
                                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.appPath)])
                             }
                         }
@@ -208,7 +208,7 @@ struct UninstallerView: View {
                                     .font(NeoTheme.body(11.5))
                                     .foregroundStyle(NeoTheme.amber)
                                 Spacer()
-                                NeoButton(title: t("ЗАКРЫТЬ", "QUIT APP"), variant: .secondary, compact: true) {
+                                NeoButton(title: t("Закрыть", "Quit app"), variant: .secondary, compact: true) {
                                     vm.requestGracefulQuit(bundleId: app.bundleId)
                                 }
                             }
@@ -220,7 +220,7 @@ struct UninstallerView: View {
                         HStack {
                             Spacer()
                             NeoButton(
-                                title: t("УДАЛИТЬ \(app.name.uppercased()) В КОРЗИНУ", "TRASH \(app.name.uppercased())"),
+                                title: t("\(app.name) в Корзину", "Move \(app.name) to Trash"),
                                 icon: .trash,
                                 variant: .danger,
                                 disabled: app.protected || app.isRunning || vm.isCleaning

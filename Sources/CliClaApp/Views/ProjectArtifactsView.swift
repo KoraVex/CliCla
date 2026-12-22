@@ -45,7 +45,7 @@ struct ProjectArtifactsView: View {
                 accent: NeoTheme.cobalt
             ) {
                 NeoButton(
-                    title: vm.isScanningProjects ? t("СКАН...", "SCAN...") : t("Сканировать", "Scan"),
+                    title: vm.isScanningProjects ? t("Ищу...", "Scanning...") : t("Сканировать", "Scan"),
                     icon: .refresh,
                     variant: .primary,
                     compact: true,
@@ -60,13 +60,10 @@ struct ProjectArtifactsView: View {
                     NeoSearchField(text: $searchText, placeholder: t("Проект, путь или стек...", "Project, path, or stack..."))
                         .frame(maxWidth: 280)
 
-                    Picker(t("Неактивен", "Inactive"), selection: $minInactiveDays) {
-                        Text(t("Любой срок", "Any age")).tag(0)
-                        Text(t("≥ 14 дн.", "≥ 14d")).tag(14)
-                        Text(t("≥ 30 дн.", "≥ 30d")).tag(30)
-                        Text(t("≥ 90 дн.", "≥ 90d")).tag(90)
-                    }
-                    .frame(width: 205)
+                    NeoSelect(label: t("Неактивен", "Inactive"), options: [
+                        (0, t("Любой срок", "Any age")), (14, t("≥ 14 дн.", "≥ 14d")),
+                        (30, t("≥ 30 дн.", "≥ 30d")), (90, t("≥ 90 дн.", "≥ 90d"))
+                    ], selection: $minInactiveDays)
 
                     HStack(spacing: 7) {
                         NeoToggle(label: t("Скрыть активные", "Hide active"), isOn: $hideActiveProjects, onColor: NeoTheme.cobalt, offColor: NeoTheme.slate)
@@ -88,11 +85,11 @@ struct ProjectArtifactsView: View {
                             inverted: true
                         )
                         Spacer()
-                        NeoButton(title: t("СНЯТЬ", "CLEAR"), variant: .secondary, compact: true) {
+                        NeoButton(title: t("Снять выбор", "Clear"), variant: .secondary, compact: true) {
                             selectedIDs.removeAll()
                         }
                         NeoButton(
-                            title: t("В КОРЗИНУ (\(selectedRecords.count))", "TRASH (\(selectedRecords.count))"),
+                            title: t("В Корзину (\(selectedRecords.count))", "Trash (\(selectedRecords.count))"),
                             icon: .trash,
                             variant: .danger,
                             compact: true,
@@ -179,7 +176,7 @@ struct ProjectArtifactsView: View {
                                     .help(t("Показать в Finder", "Reveal in Finder"))
 
                                     NeoButton(
-                                        title: t("УДАЛИТЬ", "TRASH"),
+                                        title: t("В Корзину", "Trash"),
                                         icon: .trash,
                                         variant: .danger,
                                         compact: true,

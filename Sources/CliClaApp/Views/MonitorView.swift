@@ -21,7 +21,7 @@ struct MonitorView: View {
                 accent: NeoTheme.cobalt
             ) {
                 NeoButton(
-                    title: vm.isCheckingGrowth ? t("ПРОВЕРКА...", "CHECKING...") : t("ПРОВЕРИТЬ РОСТ", "CHECK GROWTH"),
+                    title: vm.isCheckingGrowth ? t("Проверяю...", "Checking...") : t("Проверить рост", "Check growth"),
                     icon: .pulse,
                     variant: .primary,
                     compact: true,
@@ -45,23 +45,20 @@ struct MonitorView: View {
 
                             Rectangle().fill(NeoTheme.borderSubtle).frame(height: 1)
 
-                            Stepper(
-                                t("Интервал проверки: каждые \(vm.monitorSettings.intervalMinutes) мин", "Check interval: every \(vm.monitorSettings.intervalMinutes) min"),
-                                value: $vm.monitorSettings.intervalMinutes, in: 5...120, step: 5
+                            NeoStepper(
+                                title: t("Интервал проверки: каждые \(vm.monitorSettings.intervalMinutes) мин", "Check interval: every \(vm.monitorSettings.intervalMinutes) min"),
+                                value: $vm.monitorSettings.intervalMinutes, range: 5...120, step: 5
                             )
-                            .font(NeoTheme.body(12).monospacedDigit())
 
-                            Stepper(
-                                t("Сравнить папки, если свободное место сократилось на \(vm.monitorSettings.dropThresholdMB) МБ", "Drop threshold for diff scan: \(vm.monitorSettings.dropThresholdMB) MB"),
-                                value: $vm.monitorSettings.dropThresholdMB, in: 250...10000, step: 250
+                            NeoStepper(
+                                title: t("Сравнить папки, если свободное место сократилось на \(vm.monitorSettings.dropThresholdMB) МБ", "Drop threshold for diff scan: \(vm.monitorSettings.dropThresholdMB) MB"),
+                                value: $vm.monitorSettings.dropThresholdMB, range: 250...10000, step: 250
                             )
-                            .font(NeoTheme.body(12).monospacedDigit())
 
-                            Stepper(
-                                t("Предупреждать, если свободно меньше: \(vm.monitorSettings.lowSpaceWarningGB) ГБ", "Warn when free space is below: \(vm.monitorSettings.lowSpaceWarningGB) GB"),
-                                value: $vm.monitorSettings.lowSpaceWarningGB, in: 5...100, step: 5
+                            NeoStepper(
+                                title: t("Предупреждать, если свободно меньше: \(vm.monitorSettings.lowSpaceWarningGB) ГБ", "Warn when free space is below: \(vm.monitorSettings.lowSpaceWarningGB) GB"),
+                                value: $vm.monitorSettings.lowSpaceWarningGB, range: 5...100, step: 5
                             )
-                            .font(NeoTheme.body(12).monospacedDigit())
                         }
                     }
 

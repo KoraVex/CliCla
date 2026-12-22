@@ -50,7 +50,7 @@ struct AuditLogView: View {
                                                 color: entry.dryRun ? NeoTheme.cobalt : NeoTheme.crimson,
                                                 inverted: !entry.dryRun
                                             )
-                                            Text(entry.actionDescription)
+                                            Text(localized(entry.actionDescription))
                                                 .font(NeoTheme.heading(12.5))
                                                 .foregroundStyle(NeoTheme.ink)
                                         }
@@ -62,7 +62,7 @@ struct AuditLogView: View {
                                             Text(t("Изменение свободного места ", "Free space change ") + ByteFormat.delta(delta))
                                                 .font(NeoTheme.micro(11))
                                         }
-                                        Text(entry.message)
+                                        Text(localized(entry.message))
                                             .font(NeoTheme.body(11.5, weight: .regular))
                                             .foregroundStyle(NeoTheme.inkMuted)
                                     }
@@ -71,7 +71,7 @@ struct AuditLogView: View {
                                         Text(ByteFormat.string(entry.estimatedBytes))
                                             .font(NeoTheme.heading(13).monospacedDigit())
                                             .foregroundStyle(NeoTheme.ink)
-                                        Text(entry.timestamp, style: .date)
+                                        Text(entry.timestamp.formatted(.dateTime.locale(vm.language.locale).day().month().year().hour().minute()))
                                             .font(NeoTheme.micro(10))
                                             .foregroundStyle(NeoTheme.inkMuted)
                                     }
@@ -84,5 +84,13 @@ struct AuditLogView: View {
             }
         }
         .task { await vm.loadHistory() }
+    }
+
+    /// The log stores Russian text. Only fixed phrases are translated; details stay as written.
+    private func localized(_ text: String) -> String {
+        guard vm.language == .en else { return text }
+        return [("[DRY-RUN] В Корзину", "[DRY-RUN] Move to Trash"), ("Перемещено в Корзину.", "Moved to Trash."),
+                ("В Корзину", "Move to Trash"), ("Удалить напрямую", "Delete directly"), ("Команда:", "Command:")]
+            .first { text.hasPrefix($0.0) }.map { $0.1 + text.dropFirst($0.0.count) } ?? text
     }
 }
