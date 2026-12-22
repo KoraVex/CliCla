@@ -306,6 +306,7 @@ struct MainContentView: View {
 
     private var emptySelectionHint: String {
         switch vm.selectedSection {
+        case .overview: return t("Откройте раздел и отметьте, что очистить", "Open a section and tick what to clean")
         case .personal: return t("Эти папки защищены, удалить их здесь нельзя", "These folders are protected and cannot be removed here")
         case .grayZone: return t("Сначала узнайте, что это за папки", "Find out what these folders are first")
         default: return t("Отметьте то, что хотите очистить", "Tick what you want to clean")
