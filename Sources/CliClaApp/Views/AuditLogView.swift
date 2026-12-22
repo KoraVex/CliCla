@@ -86,11 +86,6 @@ struct AuditLogView: View {
         .task { await vm.loadHistory() }
     }
 
-    /// The log stores Russian text. Only fixed phrases are translated; details stay as written.
-    private func localized(_ text: String) -> String {
-        guard vm.language == .en else { return text }
-        return [("[DRY-RUN] В Корзину", "[DRY-RUN] Move to Trash"), ("Перемещено в Корзину.", "Moved to Trash."),
-                ("В Корзину", "Move to Trash"), ("Удалить напрямую", "Delete directly"), ("Команда:", "Command:")]
-            .first { text.hasPrefix($0.0) }.map { $0.1 + text.dropFirst($0.0.count) } ?? text
-    }
+    /// The log stores Russian text. System error details stay as written.
+    private func localized(_ text: String) -> String { L10n.core(text, lang: vm.language) }
 }

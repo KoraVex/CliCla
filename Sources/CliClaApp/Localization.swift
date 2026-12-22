@@ -91,3 +91,23 @@ public enum L10n {
         }
     }
 }
+
+extension L10n {
+    /// Core texts are written in Russian. User-written and AI-written text has no translation and stays as is.
+    static func core(_ text: String, lang: AppLanguage) -> String {
+        lang == .ru ? text : EnglishText.translate(text)
+    }
+}
+
+extension Finding {
+    /// An item named after its own file keeps that name in every language.
+    func title(_ lang: AppLanguage) -> String {
+        displayName == (path as NSString).lastPathComponent ? displayName : L10n.core(displayName, lang: lang)
+    }
+
+    /// Looks through the Russian and English names regardless of the interface language.
+    func matches(_ query: String) -> Bool {
+        ([path] + AppLanguage.allCases.flatMap { [title($0), L10n.core(category, lang: $0)] })
+            .contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+}

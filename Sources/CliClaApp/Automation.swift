@@ -225,7 +225,7 @@ struct AutomationView: View {
                     Text(t("Нет подходящих кэшей группы A для выбора. Можно сохранить проверку без очистки.", "No eligible group A caches to choose. You can save a scan-only schedule.")).font(NeoTheme.micro(11))
                 }
                 ForEach(vm.schedulePreview) { item in
-                    NeoCheckRow(title: item.displayName + " · " + ByteFormat.string(item.estimatedBytes), isOn: Binding(get: { chosen.contains(item.path) }, set: {
+                    NeoCheckRow(title: item.title(vm.language) + " · " + ByteFormat.string(item.estimatedBytes), isOn: Binding(get: { chosen.contains(item.path) }, set: {
                         if $0 { chosen.insert(item.path) } else { chosen.remove(item.path) }
                     }))
                     .help(item.path)

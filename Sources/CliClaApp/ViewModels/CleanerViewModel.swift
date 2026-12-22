@@ -116,7 +116,7 @@ public final class CleanerViewModel {
     public var lastCleanupResults: [CleanupItemResult] = [] {
         didSet {
             let failures = lastCleanupResults.filter { !$0.succeeded }
-            errorBanner = failures.first.map { "\(failures.count) × \($0.message)" }
+            errorBanner = failures.first.map { "\(failures.count) × \(L10n.core($0.message, lang: language))" }
         }
     }
     public var auditHistory: [AuditEntry] = []
@@ -940,7 +940,7 @@ public final class CleanerViewModel {
         await refreshTrashSize()
         let failed = results.filter { !$0.succeeded }
         errorBanner = failed.isEmpty ? nil : L10n.t("Не перенесено: \(failed.count). ", "Not moved: \(failed.count). ", lang: language)
-            + (failed.first?.message ?? "")
+            + L10n.core(failed.first?.message ?? "", lang: language)
     }
 
     public func scanDuplicates() async {
@@ -1094,7 +1094,7 @@ public final class CleanerViewModel {
         let results = await orchestrator.executor.execute(findings: [finding], dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        statusMessage = results.first?.message ?? statusMessage
+        statusMessage = results.first.map { L10n.core($0.message, lang: language) } ?? statusMessage
         isCleaning = false
     }
 

@@ -103,7 +103,7 @@ struct FileInsightView: View {
                 if facts.directory && !facts.sample.isEmpty {
                     Text(t("Типы внутри", "Sampled types") + " · " + sampleLabel(facts.sample)).font(NeoTheme.micro(11)).lineLimit(2)
                 }
-                if let rule = question.finding { Text(rule.explanation + " " + rule.consequence).lineLimit(5) }
+                if let rule = question.finding { Text(L10n.core(rule.explanation, lang: vm.language) + " " + L10n.core(rule.consequence, lang: vm.language)).lineLimit(5) }
                 if !busy {
                     Text(topic != nil && topic != "unknown" ? t("Версия локальной модели", "On-device estimate") : t("По типу объекта", "By item type")).font(NeoTheme.label(12))
                     Text(detail(facts.project ? "project" : (topic == nil || topic == "unknown" ? facts.kind : topic!)))

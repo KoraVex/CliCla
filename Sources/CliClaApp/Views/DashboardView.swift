@@ -279,7 +279,7 @@ struct DashboardView: View {
                             )
                             .padding(.top, 2)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(r.message)
+                                Text(L10n.core(r.message, lang: vm.language))
                                     .font(NeoTheme.body(12))
                                     .foregroundStyle(NeoTheme.ink)
                                 if let delta = r.observedDelta {

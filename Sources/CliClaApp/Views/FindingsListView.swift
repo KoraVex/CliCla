@@ -43,11 +43,7 @@ struct FindingsListView: View {
         let allItems = vm.findings(for: risk)
         let matching = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? allItems
-            : allItems.filter {
-                $0.displayName.localizedCaseInsensitiveContains(searchText)
-                || $0.path.localizedCaseInsensitiveContains(searchText)
-                || $0.category.localizedCaseInsensitiveContains(searchText)
-            }
+            : allItems.filter { $0.matches(searchText) }
         let items = trashOnly && risk != .personal ? matching.filter { $0.action == .moveToTrash && !$0.isBlockedBySafety } : matching
         let visible = Set(items.map(\.id))
         let hidden = vm.selectedFindings.filter { !visible.contains($0.id) }.count
@@ -144,7 +140,7 @@ private struct FindingNeoRow: View {
         NeoRowCard(accentBar: item.isBlockedBySafety ? NeoTheme.crimson : accent, isSelected: item.isSelected) {
             HStack(alignment: .top, spacing: 12) {
                 NeoCheckbox(
-                    label: item.displayName,
+                    label: item.title(language),
                     isChecked: item.isSelected,
                     disabled: item.isBlockedBySafety,
                     action: onToggle
@@ -153,7 +149,7 @@ private struct FindingNeoRow: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(item.displayName)
+                        Text(item.title(language))
                             .font(NeoTheme.heading(13))
                             .foregroundStyle(NeoTheme.ink)
                         if item.source == .aiEstimate {
@@ -170,18 +166,18 @@ private struct FindingNeoRow: View {
                         .lineLimit(1)
                         .textSelection(.enabled)
 
-                    Text(item.explanation)
+                    Text(L10n.core(item.explanation, lang: language))
                         .font(NeoTheme.body(11.5, weight: .regular))
                         .foregroundStyle(NeoTheme.ink)
 
-                    Text("\(t("ПОСЛЕДСТВИЯ", "IMPACT")): \(item.consequence)")
+                    Text("\(t("ПОСЛЕДСТВИЯ", "IMPACT")): \(L10n.core(item.consequence, lang: language))")
                         .font(NeoTheme.micro(10.5))
                         .foregroundStyle(NeoTheme.inkMuted)
 
                     ForEach(item.warnings, id: \.self) { w in
                         HStack(spacing: 5) {
                             NeoIcon(glyph: .warning, size: 11, color: NeoTheme.amber)
-                            Text(w)
+                            Text(L10n.core(w, lang: language))
                                 .font(NeoTheme.micro(10.5))
                                 .foregroundStyle(NeoTheme.amber)
                         }
@@ -294,9 +290,9 @@ struct GrayZoneView: View {
                                             .lineLimit(1)
                                             .textSelection(.enabled)
                                         if let verdict = verdicts[node.path] {
-                                            Text("[\(verdict.risk.rawValue)] \(verdict.category) · \(verdict.explanation)")
+                                            Text("[\(verdict.risk.rawValue)] \(L10n.core(verdict.category, lang: vm.language)) · \(L10n.core(verdict.explanation, lang: vm.language))")
                                                 .font(NeoTheme.body(12))
-                                            Text(verdict.consequence)
+                                            Text(L10n.core(verdict.consequence, lang: vm.language))
                                                 .font(NeoTheme.micro(11))
                                                 .foregroundStyle(NeoTheme.inkMuted)
                                         } else if !submitted.contains(node.path) {

@@ -117,7 +117,7 @@ struct CleanupConfirmationSheet: View {
     private func row(_ item: Finding) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(item.displayName).font(NeoTheme.body())
+                Text(item.title(language)).font(NeoTheme.body())
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if item.estimatedBytes > 0 {
