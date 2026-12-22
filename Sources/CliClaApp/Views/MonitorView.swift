@@ -118,7 +118,7 @@ struct MonitorView: View {
                                             NeoIcon(glyph: .warning, size: 14, color: NeoTheme.amber)
                                                 .padding(.top, 2)
                                             VStack(alignment: .leading, spacing: 2) {
-                                                Text(alert.summary)
+                                                Text(L10n.core(alert.summary, lang: vm.language))
                                                     .font(NeoTheme.body(12))
                                                     .foregroundStyle(NeoTheme.ink)
                                                 Text(alert.timestamp, style: .relative)

@@ -416,7 +416,7 @@ struct NeoRowCard<Content: View>: View {
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(isSelected ? NeoTheme.surfaceHover : (isHovering ? NeoTheme.surfaceHover : NeoTheme.surface))
+        .background(isSelected ? NeoTheme.surfaceHover : isHovering ? NeoTheme.surfaceInset : NeoTheme.surface)
         .overlay(
             Rectangle()
                 .strokeBorder(isSelected ? NeoTheme.cobalt : NeoTheme.border, lineWidth: isSelected ? 2 : 1.5)

@@ -35,7 +35,7 @@ struct FindingsListView: View {
         case .review:
             return t("Проверьте перед очисткой. Все AI-вердикты ограничены этим уровнем.", "Review before cleaning. All AI verdicts are capped at this level.")
         case .personal:
-            return t("Личные папки и dirty .git-репозитории — защищены от удаления.", "Personal folders and dirty .git repositories — protected.")
+            return t("Личные папки и репозитории с несохранёнными изменениями. Защищены от удаления.", "Personal folders and repositories with unsaved changes. Protected from removal.")
         }
     }
 
@@ -91,7 +91,9 @@ struct FindingsListView: View {
                     .font(NeoTheme.micro(11)).foregroundStyle(NeoTheme.amber)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18)
             }
-            if items.isEmpty {
+            if items.isEmpty && vm.isScanning {
+                NeoLoading(title: t("Идёт проверка", "Scanning…"))
+            } else if items.isEmpty {
                 NeoEmptyState(
                     glyph: glyph,
                     title: vm.report == nil ? t("Сначала проверьте диск", "Scan your disk first") : t("Объектов нет", "No Items Here"),
@@ -190,7 +192,7 @@ private struct FindingNeoRow: View {
                     Text(ByteFormat.string(item.estimatedBytes, approximate: item.isApproximateSize))
                         .font(NeoTheme.heading(14).monospacedDigit())
                         .foregroundStyle(NeoTheme.ink)
-                    Text(L10n.actionName(item.action, lang: language))
+                    Text(item.isBlockedBySafety ? t("Защищено", "Protected") : L10n.actionName(item.action, lang: language))
                         .font(NeoTheme.micro(10))
                         .foregroundStyle(NeoTheme.inkMuted)
                         .multilineTextAlignment(.trailing)
@@ -236,7 +238,7 @@ struct GrayZoneView: View {
                 metric: nodes.isEmpty ? nil : "\(nodes.count) · \(ByteFormat.string(totalBytes))",
                 accent: NeoTheme.cobalt
             ) {
-                NeoButton(title: t("JSON-буфер", "Payload"), icon: .eye, variant: .secondary, compact: true) {
+                NeoButton(title: t("Данные для ИИ", "Data for AI"), icon: .eye, variant: .secondary, compact: true) {
                     vm.showPayloadInspector = true
                 }
                 NeoButton(

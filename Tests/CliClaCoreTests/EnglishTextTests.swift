@@ -61,12 +61,15 @@ final class EnglishTextTests: XCTestCase {
         let minimum = ["Rules/DefaultRules.swift": 100, "Rules/CacheCatalog.swift": 30, "Rules/MetalShaderCache.swift": 4,
                        "Rules/GoBuildCache.swift": 3, "Rules/RulesEngine.swift": 12, "Executor/ActionExecutor.swift": 25,
                        "Executor/DirectUnlink.swift": 1, "Safety/SafetyGuard.swift": 10,
-                       "Scanner/SystemMetricsCollector.swift": 18]
+                       "Scanner/SystemMetricsCollector.swift": 18,
+                       "CliClaOrchestrator.swift": 4, "AI/AIAnalyzer.swift": 12, "Monitor/DiskMonitor.swift": 3,
+                       "Updater/GitHubReleaseUpdater.swift": 15, "Updater/LocalRepoUpdater.swift": 4,
+                       "Scanner/LargeFilesScanner.swift": 6]
         for (file, count) in minimum {
             let source = try String(contentsOf: core.appendingPathComponent(file), encoding: .utf8)
             let found = Self.literals(in: source).filter { cyrillic($0) }
             XCTAssertGreaterThanOrEqual(found.count, count, file)
-            assertEnglish(found.filter { !skipped.contains($0) }, file)
+            assertEnglish(found.filter { !skipped.contains($0) && !DefaultRules.retiredConsequences.contains($0) }, file)
         }
     }
 

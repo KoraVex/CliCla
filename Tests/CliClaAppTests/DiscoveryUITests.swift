@@ -4,6 +4,12 @@ import ImageIO
 @testable import CliClaApp
 
 final class DiscoveryUITests: XCTestCase {
+    func testFirstLaunchFollowsSystemLanguage() {
+        XCTAssertEqual(AppLanguage.preferred(["en-US", "ru-US"]), .en)
+        XCTAssertEqual(AppLanguage.preferred(["zh-Hans-US", "ru-RU", "en"]), .ru)
+        XCTAssertEqual(AppLanguage.preferred(["de-DE"]), .en)
+    }
+
     func testTileAreaAndBounds() {
         let bounds = CGRect(x: 0, y: 0, width: 720, height: 210)
         let sizes = [55.0,25,10,6,3,1]

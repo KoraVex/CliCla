@@ -46,10 +46,8 @@ struct AIModelsView: View {
 
             // Custom Neo Runtime Tabs
             HStack(spacing: 6) {
-                runtimeTab(label: t("ВСЕ", "ALL"), value: nil)
-                ForEach(LocalAIRuntime.allCases) { rt in
-                    runtimeTab(label: rt.rawValue.uppercased(), value: rt)
-                }
+                NeoSegments(options: [(nil, t("Все", "All"))] + LocalAIRuntime.allCases.map { ($0, $0.rawValue) },
+                            selection: $selectedRuntime)
                 Spacer()
             }
             .padding(.horizontal, 18)
@@ -140,19 +138,5 @@ struct AIModelsView: View {
             } ?? "") {
             if let model = modelPendingRemoval { Task { await vm.removeLocalAIModel(model) } }
         }
-    }
-
-    private func runtimeTab(label: String, value: LocalAIRuntime?) -> some View {
-        let active = selectedRuntime == value
-        return Button(label) {
-            selectedRuntime = value
-        }
-        .buttonStyle(.plain)
-        .font(NeoTheme.label(11))
-        .foregroundStyle(active ? NeoTheme.surface : NeoTheme.ink)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(active ? NeoTheme.ink : NeoTheme.surface)
-        .overlay(Rectangle().strokeBorder(NeoTheme.border, lineWidth: 1.5))
     }
 }

@@ -76,7 +76,7 @@ public final class CliClaOrchestrator: Sendable {
     ) async -> ScanReport {
         let start = CFAbsoluteTimeGetCurrent()
 
-        onProgress?("Параллельно собираю метрики APFS, сканирую диск и процессы...")
+        onProgress?("Проверяю диск и открытые приложения...")
         async let metricsTask = Task.detached(priority: .userInitiated) { [metricsCollector] in
             (metricsCollector.collectVolumeMetrics(), metricsCollector.hasFullDiskAccess())
         }.value
@@ -98,7 +98,7 @@ public final class CliClaOrchestrator: Sendable {
         }
         await cacheStore.saveSnapshots(scanStats.nodes)
 
-        onProgress?("Применяю детерминированные правила (0 токенов)...")
+        onProgress?("Применяю правила очистки...")
         let eval = rulesEngine.evaluate(
             scannedNodes: scanStats.nodes,
             scanner: scanner,
@@ -156,7 +156,7 @@ public final class CliClaOrchestrator: Sendable {
             }
         }
 
-        onProgress?("Проверяю инварианты SafetyGuard...")
+        onProgress?("Проверяю безопасность...")
         let guardedFindings = safetyGuard.enforce(on: allFindings)
             .filter { !ignoreStore.isIgnored($0.path, ignoredPaths: ignoredPaths) }
             .sorted {

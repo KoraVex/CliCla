@@ -63,6 +63,17 @@ extension DecisionAuditTests {
         XCTAssertFalse(rules.contains { $0.risk == .safe || $0.relativePath.contains("..") })
         XCTAssertTrue(rules.contains { $0.relativePath == ".npm/_npx" })
     }
+
+    func testExportedRulesDropRetiredTextAndKeepCustomText() {
+        func consequence(_ text: String) -> String? {
+            DefaultRules.constrained([CleanupRule(id: "p", relativePath: ".cache/puppeteer", displayName: "p", category: "c",
+                                                  risk: .safe, explanation: "", consequence: text)])
+                .first { $0.relativePath == ".cache/puppeteer" }?.consequence
+        }
+        let current = DefaultRules.builtInRules.first { $0.relativePath == ".cache/puppeteer" }?.consequence
+        XCTAssertEqual(consequence("Автоматически перекачаются при следующем запуске Puppeteer."), current)
+        XCTAssertEqual(consequence("Мой текст"), "Мой текст")
+    }
 }
 
 extension DecisionAuditTests {

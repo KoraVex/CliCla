@@ -54,6 +54,13 @@ public enum DefaultRules {
         return builtInRules
     }
 
+    /// Texts shipped by older versions that turned out to be wrong. An exported file still holds them.
+    static let retiredConsequences: Set<String> = [
+        "Автоматически перекачаются при следующем запуске Puppeteer.",
+        "Перекачаются командой `playwright install` при необходимости.",
+        "Удаляйте только если есть актуальный бэкап в iCloud или на внешнем диске."
+    ]
+
     /// Legacy exports contain a complete snapshot. Keep custom thresholds and text,
     /// but never silently add new automatic actions or weaken shipped protections.
     static func constrained(_ rules: [CleanupRule], cacheScan: Bool = false) -> [CleanupRule] {
@@ -70,7 +77,7 @@ public enum DefaultRules {
             result.append(CleanupRule(
                 id: rule.id, relativePath: path, displayName: rule.displayName, category: rule.category,
                 risk: max(rule.risk, original?.risk ?? .review), explanation: rule.explanation,
-                consequence: rule.consequence,
+                consequence: retiredConsequences.contains(rule.consequence) ? original?.consequence ?? rule.consequence : rule.consequence,
                 preferDirectUnlink: rule.preferDirectUnlink && original?.preferDirectUnlink == true,
                 minBytes: max(0, rule.minBytes)))
         }

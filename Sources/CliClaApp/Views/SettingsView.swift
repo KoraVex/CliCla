@@ -27,20 +27,7 @@ struct SettingsView: View {
                     case .automation: AutomationView(vm: vm)
                     case .general:
                         NeoPanel(title: t("ЯЗЫК ИНТЕРФЕЙСА", "INTERFACE LANGUAGE"), padding: 14) {
-                            HStack(spacing: 8) {
-                                ForEach(AppLanguage.allCases) { lang in
-                                    let active = vm.language == lang
-                                    Button { vm.language = lang } label: {
-                                        Text(lang.displayName).padding(.horizontal, 14).padding(.vertical, 7).contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .font(NeoTheme.label(11.5))
-                                    .foregroundStyle(active ? NeoTheme.surface : NeoTheme.ink)
-                                    .background(active ? NeoTheme.ink : NeoTheme.surface)
-                                    .overlay(Rectangle().strokeBorder(NeoTheme.border, lineWidth: 2))
-                                }
-                                Spacer()
-                            }
+                            NeoSegments(options: AppLanguage.allCases.map { ($0, $0.displayName) }, selection: $vm.language)
                         }
                         NeoPanel(title: t("СИСТЕМА, ПРАВИЛА И НАПОМИНАНИЯ", "SYSTEM, RULES & REMINDERS"), padding: 14) {
                             VStack(alignment: .leading, spacing: 12) {
@@ -84,10 +71,10 @@ struct SettingsView: View {
                                 Rectangle().fill(NeoTheme.borderSubtle).frame(height: 1)
 
                                 HStack {
-                                    Text(t("Напоминания об очистке", "Clean Reminders"))
+                                    Text(t("Напоминания об очистке", "Cleanup reminders"))
                                         .font(NeoTheme.body(12.5))
                                     Spacer()
-                                    NeoSelect(label: t("Напоминания об очистке", "Clean Reminders"), showsLabel: false, options: [
+                                    NeoSelect(label: t("Напоминания об очистке", "Cleanup reminders"), showsLabel: false, options: [
                                         (.off, t("Выключено", "Off")), (.weekly, t("Раз в неделю", "Weekly")),
                                         (.biweekly, t("Раз в 2 недели", "Every 2 weeks")), (.monthly, t("Раз в месяц", "Monthly"))
                                     ], selection: $vm.reminderCadence)
@@ -119,7 +106,9 @@ struct SettingsView: View {
                                 fieldRow(t("Адрес API", "Endpoint URL"), text: $vm.aiConfig.endpointURL)
                                     .disabled(vm.aiConfig.provider != .localEndpoint)
                                 fieldRow(t("Модель", "Model"), text: $vm.aiConfig.model)
-                                secureRow(t("API-ключ", "API Key"), placeholder: t("Не нужен для Ollama/LM Studio", "Not needed for Ollama/LM Studio"), text: $vm.aiConfig.apiKey)
+                                secureRow(t("API-ключ", "API Key"), placeholder: vm.aiConfig.provider == .localEndpoint
+                                          ? t("Не нужен для Ollama/LM Studio", "Not needed for Ollama/LM Studio")
+                                          : t("Вставьте ключ провайдера", "Paste the provider key"), text: $vm.aiConfig.apiKey)
 
                                 HStack {
                                     NeoButton(title: t("Сохранить в Связке ключей", "Save to Keychain"), compact: true) {

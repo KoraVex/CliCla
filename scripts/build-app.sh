@@ -59,6 +59,11 @@ swift "$ROOT_DIR/scripts/generate-icon.swift" "$ICONSET_DIR"
 iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET_DIR")"
 
+# Finder shows the service name in the system language.
+mkdir -p "$APP_DIR/Contents/Resources/ru.lproj" "$APP_DIR/Contents/Resources/en.lproj"
+printf '"Проверить в CliCla" = "Проверить в CliCla";\n' > "$APP_DIR/Contents/Resources/ru.lproj/ServicesMenu.strings"
+printf '"Проверить в CliCla" = "Check with CliCla";\n' > "$APP_DIR/Contents/Resources/en.lproj/ServicesMenu.strings"
+
 # Write canonical workspace hash for update.sh
 compute_app_hash > "$APP_DIR/Contents/Resources/app.sha256"
 

@@ -107,7 +107,7 @@ public final class CleanerViewModel {
     public var isScanning: Bool = false
     public var isAnalyzingAI: Bool = false
     public var isCleaning: Bool = false
-    public var statusMessage: String = "Готов к аудиту диска"
+    public var statusMessage: String = ""
     public var errorBanner: String?
 
     public private(set) var cacheReport = false
@@ -138,6 +138,7 @@ public final class CleanerViewModel {
         didSet {
             UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey)
             ByteFormat.useEnglishUnits(language == .en)
+            if oldValue != language, !isScanning, !isCleaning, let report { statusMessage = auditSummary(report) }
         }
     }
 
@@ -242,7 +243,7 @@ public final class CleanerViewModel {
             self.reminderCadence = .off
         }
         self.ignoredPaths = orchestrator.ignoreStore.loadPaths()
-        let savedLang = UserDefaults.standard.string(forKey: Self.languageKey).flatMap(AppLanguage.init) ?? .ru
+        let savedLang = UserDefaults.standard.string(forKey: Self.languageKey).flatMap(AppLanguage.init) ?? .system
         self.language = savedLang
         ByteFormat.useEnglishUnits(savedLang == .en)
         if Bundle.main.bundleIdentifier != nil {
@@ -260,13 +261,13 @@ public final class CleanerViewModel {
                let key = legacy["apiKey"] as? String, !key.isEmpty {
                 config.isEnabled = false
                 config.apiKey = key
-                self.aiFeedback = "Проверьте провайдера и сохраните старый ключ в Связке ключей."
+                self.aiFeedback = L10n.t("Проверьте провайдера и сохраните старый ключ в Связке ключей.", "Check the provider and save the old key to Keychain.", lang: savedLang)
                 if Bundle.main.bundleURL.pathExtension == "app" {
                     do {
                         try AIKeychain.importLegacy(config)
-                        self.aiFeedback = "Ключ перенесён в Связку ключей. Проверьте провайдера перед включением AI."
+                        self.aiFeedback = L10n.t("Ключ перенесён в Связку ключей. Проверьте провайдера перед включением AI.", "The key was moved to Keychain. Check the provider before turning on AI.", lang: savedLang)
                     } catch {
-                        self.errorBanner = "Старый ключ доступен только в этом сеансе. Сохраните его в настройках AI."
+                        self.errorBanner = L10n.t("Старый ключ доступен только в этом сеансе. Сохраните его в настройках AI.", "The old key is available only in this session. Save it in AI settings.", lang: savedLang)
                     }
                 }
             }
@@ -292,8 +293,10 @@ public final class CleanerViewModel {
 
     public func restartMonitor() async {
         let settings = monitorSettings
+        let lang = language
         await diskMonitor.start(settings: settings) { [weak self] alert in
-            NativeNotifier.sendDiskAlert(title: "CliCla — Место на диске", body: alert.summary)
+            NativeNotifier.sendDiskAlert(title: L10n.t("CliCla — Место на диске", "CliCla — Disk space", lang: lang),
+                                         body: L10n.core(alert.summary, lang: lang))
             Task { @MainActor in
                 self?.monitorAlerts.insert(alert, at: 0)
                 self?.recentGrowthDeltas = alert.topGrowers
@@ -320,14 +323,14 @@ public final class CleanerViewModel {
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
         if results.allSatisfy(\.succeeded) {
             launchAgents.removeAll { $0.id == agent.id }
-            statusMessage = "Агент \(agent.label) выгружен и перенесён в Корзину."
+            statusMessage = L10n.t("Агент \(agent.label) выгружен и перенесён в Корзину.", "Agent \(agent.label) was unloaded and moved to the Trash.", lang: language)
 
         }
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {
         guard Bundle.main.bundleIdentifier != nil else {
-            rulesExportMessage = "Автозапуск доступен только при запуске из бандла CliCla.app."
+            rulesExportMessage = L10n.t("Автозапуск доступен только при запуске из CliCla.app.", "Launch at login works only when running CliCla.app.", lang: language)
             return
         }
         do {
@@ -338,7 +341,7 @@ public final class CleanerViewModel {
             }
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
         } catch {
-            errorBanner = "Не удалось изменить автозапуск: \(error.localizedDescription)"
+            errorBanner = L10n.t("Не удалось изменить автозапуск: \(error.localizedDescription)", "Could not change launch at login: \(error.localizedDescription)", lang: language)
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }
     }
@@ -364,7 +367,7 @@ public final class CleanerViewModel {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Выбрать репозиторий CliCla"
+        panel.prompt = L10n.t("Выбрать репозиторий CliCla", "Choose CliCla repository", lang: language)
         if panel.runModal() == .OK, let url = panel.url {
             sourceRepoPath = url.path
             Task { await checkLocalRepoUpdate() }
@@ -387,7 +390,7 @@ public final class CleanerViewModel {
     public func runLocalRepoUpdate(force: Bool = false) async {
         guard !sourceRepoPath.isEmpty, !isUpdatingApp else { return }
         isUpdatingApp = true
-        updateLogOutput = "Запускаю update.sh...\n"
+        updateLogOutput = L10n.t("Запускаю update.sh...\n", "Running update.sh...\n", lang: language)
 
         let outcome = await localRepoUpdater.runUpdate(
             repoPath: sourceRepoPath,
@@ -402,14 +405,14 @@ public final class CleanerViewModel {
 
         switch outcome {
         case .relaunchScheduled(let log):
-            updateLogOutput = log + "\nПерезапускаю CliCla..."
+            updateLogOutput = log + "\n" + L10n.t("Перезапускаю CliCla...", "Relaunching CliCla...", lang: language)
             try? await Task.sleep(for: .milliseconds(300))
             NSApplication.shared.terminate(nil)
         case .upToDate(let log), .completed(let log):
             updateLogOutput = log
             await checkLocalRepoUpdate()
         case .failed(let err):
-            updateLogOutput = "Ошибка обновления:\n\(err)"
+            updateLogOutput = L10n.t("Ошибка обновления:", "Update failed:", lang: language) + "\n" + L10n.core(err, lang: language)
         }
         isUpdatingApp = false
     }
@@ -423,24 +426,25 @@ public final class CleanerViewModel {
     public func installGitHubRelease(_ release: GitHubReleaseInfo) async {
         guard !isUpdatingApp else { return }
         isUpdatingApp = true
-        updateLogOutput = "Загружаю релиз \(release.tagName)...\n"
+        updateLogOutput = ""
 
         let outcome = await githubUpdater.downloadAndInstall(
             release: release,
             fromAppPID: ProcessInfo.processInfo.processIdentifier
         ) { [weak self] step in
             Task { @MainActor in
-                self?.updateLogOutput += "\(step)\n"
+                guard let self else { return }
+                self.updateLogOutput += L10n.core(step, lang: self.language) + "\n"
             }
         }
 
         switch outcome {
         case .relaunchScheduled(let msg):
-            updateLogOutput += "\(msg)\nПерезапускаю CliCla..."
+            updateLogOutput += L10n.core(msg, lang: language) + "\n" + L10n.t("Перезапускаю CliCla...", "Relaunching CliCla...", lang: language)
             try? await Task.sleep(for: .milliseconds(300))
             NSApplication.shared.terminate(nil)
         case .failed(let err):
-            updateLogOutput += "Ошибка: \(err)\n"
+            updateLogOutput += L10n.t("Ошибка: ", "Error: ", lang: language) + L10n.core(err, lang: language) + "\n"
         }
         isUpdatingApp = false
     }
@@ -498,7 +502,7 @@ public final class CleanerViewModel {
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
         if results.count == uninstallFindings.count && results.allSatisfy(\.succeeded) {
             installedApps.removeAll { $0.id == app.id }
-            statusMessage = "Приложение \(app.name) и выбранные объекты перенесены в Корзину."
+            statusMessage = L10n.t("Приложение \(app.name) и выбранные объекты перенесены в Корзину.", "\(app.name) and the selected items were moved to the Trash.", lang: language)
         } else {
             if results.first?.succeeded == true { installedApps.removeAll { $0.id == app.id } }
             if errorBanner == nil {
@@ -558,7 +562,7 @@ public final class CleanerViewModel {
             result = await orchestrator.runScan(aiConfig: nil, cancellationToken: token) { [weak self] msg in
                 Task { @MainActor in
                     guard self?.isScanning == true else { return }
-                    self?.statusMessage = msg
+                    if let self { self.statusMessage = L10n.core(msg, lang: self.language) }
                 }
             }
         }
@@ -584,11 +588,13 @@ public final class CleanerViewModel {
         self.currentPayload = orchestrator.previewAIPayload(for: result)
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
         self.isScanning = false
-        self.statusMessage = L10n.t(
-            String(format: "Аудит завершён за %.1f сек (%d файлов)", result.durationSeconds, result.totalScannedFiles),
-            String(format: "Audit finished in %.1fs (%d files)", result.durationSeconds, result.totalScannedFiles),
-            lang: language
-        )
+        self.statusMessage = auditSummary(result)
+    }
+
+    private func auditSummary(_ result: ScanReport) -> String {
+        let seconds = result.durationSeconds.formatted(.number.precision(.fractionLength(1)).locale(language.locale))
+        let files = result.totalScannedFiles.formatted(.number.locale(language.locale))
+        return L10n.t("Проверка заняла \(seconds) с. Файлов: \(files)", "Scan took \(seconds) s. Files: \(files)", lang: language)
     }
 
     private var activeAIConfig: AIConfig {
@@ -616,7 +622,7 @@ public final class CleanerViewModel {
                 config: try AIKeychain.forRequest(config)
             )
             guard config == activeAIConfig, currentPayload == payload else {
-                statusMessage = "Настройки или список изменились. Повторите AI-анализ."
+                statusMessage = L10n.t("Настройки или список изменились. Повторите AI-анализ.", "Settings or the list changed. Run AI analysis again.", lang: language)
                 return
             }
             findings.removeAll { $0.source == .aiEstimate }
@@ -631,7 +637,7 @@ public final class CleanerViewModel {
             }
             statusMessage = L10n.t("ИИ проверил папок: \(fresh.count). Автовыбор отключён.", "AI reviewed \(fresh.count) folders. Auto-selection is off.", lang: language)
         } catch {
-            errorBanner = error.localizedDescription
+            errorBanner = L10n.core(error.localizedDescription, lang: language)
             statusMessage = L10n.t("ИИ недоступен. Результаты локальной проверки сохранены.", "AI unavailable. Local results are unchanged.", lang: language)
         }
     }
@@ -648,7 +654,7 @@ public final class CleanerViewModel {
                 aiFeedback = L10n.t("Модель вернула корректный ответ.", "Valid model response.", lang: language)
             }
         } catch {
-            if config == activeAIConfig { aiFeedback = error.localizedDescription }
+            if config == activeAIConfig { aiFeedback = L10n.core(error.localizedDescription, lang: language) }
         }
     }
 
@@ -892,6 +898,11 @@ public final class CleanerViewModel {
             lensBasket.removeAll { $0.path == entry.path }
             return
         }
+        guard SafetyGuard().isPathSafeToMutate(entry.path).safe else {
+            errorBanner = L10n.t("Папка «\(entry.name)» защищена. Откройте её и выберите объекты внутри.",
+                                 "“\(entry.name)” is protected. Open it and pick items inside.", lang: language)
+            return
+        }
         lensBasket.removeAll { $0.path.hasPrefix(entry.path + "/") || entry.path.hasPrefix($0.path + "/") }
         lensBasket.append(entry)
     }
@@ -1027,7 +1038,7 @@ public final class CleanerViewModel {
         guard !isCleaning else { return }
         isCleaning = true
         guard !orchestrator.ignoreStore.isIgnored(record.path) else {
-            errorBanner = "Путь находится в исключениях."
+            errorBanner = L10n.t("Путь находится в исключениях.", "The path is in the ignore list.", lang: language)
             isCleaning = false
             return
         }
@@ -1038,7 +1049,7 @@ public final class CleanerViewModel {
             return
         }
         let (ok, msg) = largeFilesScanner.evictICloudDownload(path: record.path)
-        statusMessage = msg
+        statusMessage = L10n.core(msg, lang: language)
         if ok {
             largeFiles.removeAll { $0.id == record.id }
         }

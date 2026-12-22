@@ -98,6 +98,22 @@ public enum EnglishText {
         Template("Ошибка ({}): {}", "Error ({}): {}"),
         Template("Ошибка launchctl bootout: {}", "launchctl bootout error: {}"),
         Template("Ошибка переноса в Корзину: {}", "Could not move to Trash: {}"),
+        // AI, monitor, updater and iCloud messages
+        Template("Ошибка провайдера AI (HTTP {}).", "AI provider error (HTTP {})."),
+        Template("Папка {} выросла на +{s} (свободно {s}).", "Folder {} grew by +{s} ({s} free)."),
+        Template("Свободное место уменьшилось на {s} (осталось {s}).", "Free space dropped by {s} ({s} left)."),
+        Template("Мало свободного места на диске: осталось {s}.", "Low disk space: {s} left."),
+        Template("В релизе {} отсутствует .zip ассет.", "Release {} has no .zip asset."),
+        Template("Скачиваю релиз {}...", "Downloading release {}..."),
+        Template("Ошибка загрузки ассета: HTTP {}", "Could not download the asset: HTTP {}"),
+        Template("Ошибка сети при загрузке: {}", "Network error while downloading: {}"),
+        Template("Ошибка распаковки ditto: {}", "ditto could not unpack the archive: {}"),
+        Template("Обновление {} проверено и готово к перезапуску.", "Update {} is verified and ready to relaunch."),
+        Template("Ошибка подготовки обновления: {}", "Could not prepare the update: {}"),
+        Template("update.sh не найден в {}", "update.sh was not found in {}"),
+        Template("update.sh завершился с кодом {}", "update.sh exited with code {}"),
+        Template("Не удалось выгрузить из локального кэша iCloud: {}", "Could not remove the local iCloud copy: {}"),
+        Template("Крупный файл ({}), не изменялся {} дн.", "Large file ({}), not changed for {} days."),
         // Rule names built from an application name. They only look at the ending, so they go last.
         Template("{} · сеть", "{} · network"),
         Template("{} · журналы", "{} · logs"),
@@ -410,6 +426,41 @@ public enum EnglishText {
         "Возможна потеря уникальных файлов. Удаление заблокировано.": "Unique files could be lost. Removal is blocked.",
         "Сохранить. Очистка заблокирована.": "Keep. Cleanup is blocked.",
         "AI-оценка: проверьте перед удалением (автовыбор отключён).": "AI estimate: review before removing (auto-select is off).",
+
+        "Включите AI и проверьте API-ключ.": "Turn on AI and check the API key.",
+        "Проверьте адрес провайдера. Локальный сервер должен работать на этом Mac.":
+            "Check the provider address. A local server must run on this Mac.",
+        "Укажите корректное имя модели.": "Enter a valid model name.",
+        "Неполный или некорректный ответ AI. Результаты не применены.": "Incomplete or invalid AI response. Results were not applied.",
+        "Провайдер отклонил API-ключ или доступ к модели.": "The provider rejected the API key or access to the model.",
+        "Проверьте модель и адрес API.": "Check the model and the API address.",
+        "Достигнут лимит запросов или оплаты. Повторите позже.": "Request or billing limit reached. Try again later.",
+
+        // MARK: Scan progress
+        "Проверяю диск и открытые приложения...": "Scanning the disk and running apps...",
+        "Применяю правила очистки...": "Applying cleanup rules...",
+        "Анализирую «серую зону» через AI (после PII-санитизации)...": "Reviewing the gray zone with AI (private data removed)...",
+        "Проверяю безопасность...": "Running safety checks...",
+
+        // MARK: Updater
+        "Некорректный ответ GitHub Releases API.": "Invalid response from the GitHub Releases API.",
+        "Для установки требуются SHA-256, подпись Ed25519 и доверенный ключ.":
+            "Installing requires a SHA-256 checksum, an Ed25519 signature and a trusted key.",
+        "Проверяю SHA-256 и подпись Ed25519...": "Checking SHA-256 and the Ed25519 signature...",
+        "Проверка SHA-256 не пройдена — установка прервана.": "The SHA-256 check failed. Installation stopped.",
+        "Проверка подписи Ed25519 не пройдена — установка прервана.": "The Ed25519 signature check failed. Installation stopped.",
+        "Распаковываю архив (ditto)...": "Unpacking the archive (ditto)...",
+        "В архиве не найден CliCla.app/Contents/MacOS/CliClaApp.": "The archive does not contain CliCla.app/Contents/MacOS/CliClaApp.",
+        "Подпись релиза отличается от установленной. Для сохранения разрешений обновите CliCla из локального репозитория.":
+            "The release signature differs from the installed one. To keep permissions, update CliCla from the local repository.",
+        "Планирую атомарную подмену /Applications/CliCla.app и перезапуск...": "Preparing to replace /Applications/CliCla.app and relaunch...",
+        "Пустой ответ от update.sh --check": "Empty response from update.sh --check",
+
+        // MARK: Large files and iCloud
+        "Путь защищён или недоступен.": "The path is protected or unavailable.",
+        "Локальная копия удалена; файл сохранён в iCloud.": "Local copy removed. The file is still in iCloud.",
+        "Крупные и старые файлы": "Large and old files",
+        "Будет перенесён в Корзину (можно восстановить).": "Will be moved to the Trash (can be restored).",
 
         // MARK: ActionExecutor
         "В Корзину": "Move to Trash",

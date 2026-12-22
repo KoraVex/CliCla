@@ -5,6 +5,12 @@ public enum AppLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
     case ru = "ru"
     case en = "en"
 
+    /// Used until the person picks a language in Settings.
+    static var system: AppLanguage { preferred(Locale.preferredLanguages) }
+    static func preferred(_ languages: [String]) -> AppLanguage {
+        languages.lazy.compactMap { AppLanguage(rawValue: String($0.prefix(2))) }.first ?? .en
+    }
+
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
@@ -52,7 +58,7 @@ public enum L10n {
         case .duplicates: return t("Дубликаты", "Duplicates", lang: lang)
         case .projectArtifacts: return t("Сборки", "Builds", lang: lang)
         case .aiModels: return t("AI-модели", "AI Models", lang: lang)
-        case .vmImages: return t("Образы ВМ", "VM images", lang: lang)
+        case .vmImages: return t("Образы ВМ", "VM Images", lang: lang)
         case .uninstaller: return t("Деинсталлятор", "Uninstaller", lang: lang)
         case .launchAgents: return t("Автозагрузка", "Launch Agents", lang: lang)
         case .monitor: return t("Монитор роста", "Growth Monitor", lang: lang)

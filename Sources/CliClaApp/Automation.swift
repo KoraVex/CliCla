@@ -242,9 +242,11 @@ struct AutomationView: View {
             CacheSchedule.current = CacheSchedule(days: days, paths: chosen)
             needsReview = false
         }
+        // macOS shows the menu item in the system language, not in the one chosen in Settings.
+        let service = Bundle.main.localizedString(forKey: "Проверить в CliCla", value: nil, table: "ServicesMenu")
         NeoPanel(title: t("FINDER И ОСТАТКИ", "FINDER & LEFTOVERS"), padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(t("В Finder выберите файл, папку или приложение → Службы → Проверить в CliCla. Можно перетащить объект в окно.", "In Finder select a file, folder or app → Services → Проверить в CliCla, or drop it into this window."))
+                Text(t("В Finder выберите файл, папку или приложение → Службы → \(service). Можно перетащить объект в окно.", "In Finder select a file, folder or app → Services → \(service), or drop it into this window."))
                 NeoCheckRow(title: t("Запоминать идентификаторы приложений для проверки остатков каждые 15 минут", "Remember app IDs to check for leftovers every 15 minutes"), isOn: $watch)
                     .onChange(of: watch) { _, value in
                         if value { Task { await vm.tickSchedule(inventoryOnly: true) } }

@@ -52,7 +52,7 @@ struct LargeFilesView: View {
                 glyph: .fileHeavy,
                 title: t("Крупные файлы", "Large Files"),
                 subtitle: t(
-                    "Глубина 8, до 300 файлов. Библиотеки Фото/Музыки и бандлы .app пропускаются.",
+                    "Глубина 8, до 300 файлов. Библиотеки Фото/Музыки и приложения пропускаются.",
                     "Depth 8, up to 300 files. Photos/Music libraries and .app bundles are skipped."
                 ),
                 metric: items.isEmpty ? nil : "\(items.count) · \(ByteFormat.string(totalFilteredBytes))",

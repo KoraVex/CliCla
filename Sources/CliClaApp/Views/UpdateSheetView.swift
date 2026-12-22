@@ -14,12 +14,12 @@ struct UpdateSheetView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(t("ОБНОВЛЕНИЯ CLICLA", "CLICLA UPDATES"))
+                    Text(t("Обновления CliCla", "CliCla updates"))
                         .font(NeoTheme.display(16))
                         .foregroundStyle(NeoTheme.ink)
                     Text(t(
-                        "ЗАПУЩЕНА: v\(CliClaVersion.runningVersion()) · /APPLICATIONS: \(CliClaVersion.installedOnDiskVersion().map { "v\($0)" } ?? "НЕТ")",
-                        "RUNNING: v\(CliClaVersion.runningVersion()) · /APPLICATIONS: \(CliClaVersion.installedOnDiskVersion().map { "v\($0)" } ?? "NONE")"
+                        "Запущена: v\(CliClaVersion.runningVersion()) · /Applications: \(CliClaVersion.installedOnDiskVersion().map { "v\($0)" } ?? "нет")",
+                        "Running: v\(CliClaVersion.runningVersion()) · /Applications: \(CliClaVersion.installedOnDiskVersion().map { "v\($0)" } ?? "none")"
                     ))
                     .font(NeoTheme.micro(10.5))
                     .foregroundStyle(NeoTheme.inkMuted)

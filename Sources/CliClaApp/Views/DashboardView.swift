@@ -15,7 +15,8 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 20) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 18) {
-                        scanPanel.frame(minWidth: 450)
+                        // A fixed ideal width keeps the two columns when the status text grows.
+                        scanPanel.frame(minWidth: 450, idealWidth: 450)
                         storagePanel.frame(width: 342)
                     }
                     VStack(spacing: 14) { scanPanel; storagePanel }
@@ -245,14 +246,14 @@ struct DashboardView: View {
                     .font(NeoTheme.heading(12.5))
                     .foregroundStyle(NeoTheme.ink)
                     Text(t(
-                        "Посмотрите точный JSON в Payload Inspector или запустите AI-триаж.",
-                        "Inspect exact JSON in Payload Inspector or run optional AI triage."
+                        "Посмотрите, что уйдёт в ИИ, или запустите разбор.",
+                        "See exactly what AI would receive, or run the optional triage."
                     ))
                     .font(NeoTheme.body(11.5, weight: .regular))
                     .foregroundStyle(NeoTheme.inkMuted)
                 }
                 Spacer()
-                NeoButton(title: t("JSON-буфер", "Payload"), icon: .eye, variant: .secondary, compact: true) {
+                NeoButton(title: t("Данные для ИИ", "Data for AI"), icon: .eye, variant: .secondary, compact: true) {
                     vm.showPayloadInspector = true
                 }
                 NeoButton(title: t("Открыть", "Open"), variant: .primary, compact: true) {

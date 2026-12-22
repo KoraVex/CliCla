@@ -130,7 +130,7 @@ struct UninstallerView: View {
                             glyph: .appBox,
                             title: t("Выберите приложение", "Select an App"),
                             description: t(
-                                "Справа появятся бандл и все связанные файлы из ~/Library.",
+                                "Справа появятся приложение и все связанные файлы из ~/Library.",
                                 "The app bundle and all related files in ~/Library will appear here."
                             )
                         )

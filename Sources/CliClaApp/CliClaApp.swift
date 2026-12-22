@@ -94,20 +94,13 @@ struct MainContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             navigation
-            if let error = vm.errorBanner {
-                HStack {
-                    Text(error).font(NeoTheme.body(12)).foregroundStyle(NeoTheme.crimson)
-                    Spacer()
-                    Button(t("Закрыть", "Dismiss")) { vm.errorBanner = nil }
-                }.padding(10)
-            }
             detailContent
                 .id(vm.selectedSection)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            notices
             if vm.selectedSection.usesFindingsBar && vm.report != nil {
                 Rectangle().fill(NeoTheme.border).frame(height: 2)
                 findingsActionBar
-
             }
         }
         .foregroundStyle(NeoTheme.ink)
@@ -129,6 +122,34 @@ struct MainContentView: View {
                 Task { await vm.executeSelectedCleanup(confirmed: request) }
             }
         }
+    }
+
+    /// Notices come and go, so they sit below the page: at the top they moved every button under the pointer.
+    @ViewBuilder private var notices: some View {
+        if let error = vm.errorBanner {
+            notice {
+                NeoIcon(glyph: .warning, size: 16, color: NeoTheme.crimson)
+                Text(error).font(NeoTheme.body(12)).foregroundStyle(NeoTheme.crimson).lineLimit(3).textSelection(.enabled)
+                Spacer()
+                NeoButton(title: t("Закрыть", "Dismiss"), icon: .close, compact: true) { vm.errorBanner = nil }
+            }
+        }
+        if vm.isScanning && vm.selectedSection != .overview {
+            notice {
+                NeoSpinner()
+                Text(vm.statusMessage).font(NeoTheme.body(12)).lineLimit(1)
+                Spacer()
+                NeoButton(title: t("Отменить", "Cancel"), icon: .close, compact: true) { vm.cancelActiveScan() }
+            }
+        }
+    }
+
+    private func notice<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(NeoTheme.border).frame(height: 2)
+            HStack(spacing: 10) { content() }.padding(.horizontal, 16).padding(.vertical, 8)
+        }
+        .background(NeoTheme.surface)
     }
 
     private var group: WorkspaceGroup? {
@@ -192,14 +213,6 @@ struct MainContentView: View {
                 .padding(.horizontal, 16).padding(.vertical, 7)
                 .background(NeoTheme.surfaceInset)
                 Rectangle().frame(height: 1).foregroundStyle(NeoTheme.borderSubtle)
-            }
-            if vm.isScanning && vm.selectedSection != .overview {
-                HStack {
-                    NeoSpinner()
-                    Text(vm.statusMessage).lineLimit(1)
-                    Spacer()
-                    NeoButton(title: t("Отменить", "Cancel"), compact: true) { vm.cancelActiveScan() }
-                }.padding(8)
             }
         }
         .background(NeoTheme.surface)

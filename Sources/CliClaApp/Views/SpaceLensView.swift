@@ -138,9 +138,10 @@ struct SpaceLensView: View {
                         ForEach(vm.spaceLensEntries) { entry in
                             let barColor = entry.isDirectory ? NeoTheme.cobalt : NeoTheme.amber
                             let picked = vm.lensBasket.contains { $0.path == entry.path }
+                            let locked = !SafetyGuard().isPathSafeToMutate(entry.path).safe
                             NeoRowCard(accentBar: barColor, isSelected: picked) {
                                 HStack(spacing: 12) {
-                                    NeoCheckbox(label: entry.name, isChecked: picked) { vm.toggleBasket(entry) }
+                                    NeoCheckbox(label: entry.name, isChecked: picked, disabled: locked) { vm.toggleBasket(entry) }
                                     NeoIcon(
                                         glyph: entry.isDirectory ? .folder : .fileHeavy,
                                         size: 16,
@@ -195,11 +196,12 @@ struct SpaceLensView: View {
                                         icon: .trash,
                                         variant: .danger,
                                         compact: true,
-                                        disabled: vm.isCleaning
+                                        disabled: vm.isCleaning || locked
                                     ) {
                                         pending = [entry]
                                     }
-                                    .help(t("Перенести в Корзину", "Move to Trash"))
+                                    .help(locked ? t("Папка защищена. Выберите объекты внутри.", "Protected folder. Pick items inside.")
+                                                 : t("Перенести в Корзину", "Move to Trash"))
                                 }
                             }
                             .contentShape(Rectangle())
