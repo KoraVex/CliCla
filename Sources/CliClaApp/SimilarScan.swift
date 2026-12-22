@@ -489,12 +489,17 @@ enum SimilarScan {
         let side = min(2048, max(a.width, a.height), max(b.width, b.height))
         guard let p = view(a, side), let q = view(b, side) else { return .different }
         let gap = gap(p.pixels, q.pixels)
+        // A white drawing on a transparent picture is invisible on white. Equal on white and on black means equal.
+        let onBlack = p.dark != nil && q.dark != nil ? Self.gap(p.dark!, q.dark!) : gap
         // On a screen or a page any visible difference is a different content.
         let strict = a.look.exact || b.look.exact
-        if strict && gap.clear { return .different }
-        if !gap.clean && !a.look.text && !b.look.text { return .similar }
+        if strict && (gap.clear || onBlack.clear) { return .different }
+        // Without its transparency a picture is not the same file any more.
+        if (p.dark == nil) != (q.dark == nil) { return .similar }
+        let clean = gap.clean && onBlack.clean
+        if !clean && !a.look.text && !b.look.text { return .similar }
         guard let left = p.words(), let right = q.words() else { return .similar }
-        if gap.clean && characters(left) == characters(right) { return .copy }
+        if clean && characters(left) == characters(right) { return .copy }
         return strict || agree(left, right) ? .similar : .different
     }
 
@@ -513,11 +518,13 @@ enum SimilarScan {
     /// One opened picture. A series compares the same file with many others, so a few stay in memory.
     private final class View: @unchecked Sendable {
         let pixels: [UInt8]
+        /// The same on black, only for a picture with transparent parts.
+        let dark: [UInt8]?
         private let image: CGImage
         private let lock = NSLock()
         private var text: [String: Int]?
 
-        init(image: CGImage, pixels: [UInt8]) { self.image = image; self.pixels = pixels }
+        init(image: CGImage, pixels: [UInt8], dark: [UInt8]?) { self.image = image; self.pixels = pixels; self.dark = dark }
 
         func words() -> [String: Int]? {
             lock.withLock {
@@ -539,8 +546,10 @@ enum SimilarScan {
         let key = "\(side)|\(item.identity)|\(item.id)" as NSString
         if let known = views.object(forKey: key) { return known }
         guard let image = picture(item, side), let pixels = pixels(image, 1024) else { return nil }
-        let view = View(image: image, pixels: pixels)
-        views.setObject(view, forKey: key, cost: pixels.count + image.bytesPerRow * image.height)
+        let opaque: Set<CGImageAlphaInfo> = [.none, .noneSkipFirst, .noneSkipLast]
+        let black = opaque.contains(image.alphaInfo) ? nil : Self.pixels(image, 1024, background: 0)
+        let view = View(image: image, pixels: pixels, dark: black == pixels ? nil : black)
+        views.setObject(view, forKey: key, cost: pixels.count + (view.dark?.count ?? 0) + image.bytesPerRow * image.height)
         return view
     }
 
@@ -598,12 +607,12 @@ enum SimilarScan {
         return Gap(worst: parts[0], noise: parts[11])
     }
 
-    private static func pixels(_ image: CGImage, _ side: Int) -> [UInt8]? {
+    private static func pixels(_ image: CGImage, _ side: Int, background: CGFloat = 1) -> [UInt8]? {
         var out = [UInt8](repeating: 0, count: side * side * 4)
         let ok = out.withUnsafeMutableBytes { raw -> Bool in
             guard let c = CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
-            c.setFillColor(gray: 1, alpha: 1)
+            c.setFillColor(gray: background, alpha: 1)
             c.fill(CGRect(x: 0, y: 0, width: side, height: side))
             c.interpolationQuality = .high
             c.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))

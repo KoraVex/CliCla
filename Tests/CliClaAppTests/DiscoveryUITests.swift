@@ -148,6 +148,31 @@ final class DiscoveryUITests: XCTestCase {
         XCTAssertEqual(again.groups.first?.items.map(\.url.lastPathComponent), ["photo.png", "photo 2.png", "photo-small.jpg"])
     }
 
+    /// White drawings on a translucent plate vanish on a white background.
+    func testTransparentIconsAreComparedByTheirDrawing() async throws {
+        let folder = try folder()
+        func save(_ name: String, _ size: Int, _ draw: (CGContext) -> Void) throws {
+            let c = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.scaleBy(x: CGFloat(size) / 600, y: CGFloat(size) / 600)
+            c.setFillColor(gray: 0.5, alpha: 0.4)
+            c.addPath(CGPath(roundedRect: CGRect(x: 40, y: 40, width: 520, height: 520), cornerWidth: 90, cornerHeight: 90, transform: nil))
+            c.fillPath()
+            c.setStrokeColor(gray: 0.85, alpha: 1); c.setLineWidth(14)
+            draw(c)
+            let to = CGImageDestinationCreateWithURL(folder.appendingPathComponent(name) as CFURL, "public.png" as CFString, 1, nil)!
+            CGImageDestinationAddImage(to, c.makeImage()!, nil)
+            XCTAssertTrue(CGImageDestinationFinalize(to))
+        }
+        let ring = { (c: CGContext) in c.strokeEllipse(in: CGRect(x: 180, y: 180, width: 240, height: 240)) }
+        try save("ring.png", 600, ring)
+        try save("ring-small.png", 480, ring)
+        try save("frame.png", 600) { $0.stroke(CGRect(x: 190, y: 190, width: 220, height: 220)) }
+        let result = try await SimilarScan.run(folder, ignore: IgnoreListStore(filePath: folder.path + "/ignore.json"))
+        XCTAssertEqual(result.groups.map { $0.items.map(\.url.lastPathComponent) }, [["ring.png", "ring-small.png"]])
+        XCTAssertEqual(result.groups.first?.copies.count, 1)
+    }
+
     /// One screen with another result is another file, even though almost every pixel is equal.
     func testScreensWithDifferentNumbersAreNotCopies() async throws {
         let folder = try folder()
