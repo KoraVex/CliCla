@@ -145,6 +145,7 @@ final class FreshnessTests: XCTestCase {
         let folder = finding("a/cache"), part = finding("a/cache/8.7"), other = finding("a/cache-2")
         XCTAssertEqual([part, folder, other].withoutNested.map(\.id), [folder.id, other.id])
         XCTAssertEqual([part].withoutNested.map(\.id), [part.id])
+        XCTAssertEqual([part, folder, other].estimatedFootprint, 2, "a part is not counted twice")
         XCTAssertEqual(EnglishText.translate("Кэш Gradle · 8.7"), "Gradle cache · 8.7")
     }
 

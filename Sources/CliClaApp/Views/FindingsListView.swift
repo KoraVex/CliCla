@@ -49,7 +49,7 @@ struct FindingsListView: View {
         let items = trashOnly && canFilter ? matching.filter { $0.action == .moveToTrash && !$0.isBlockedBySafety } : matching
         let visible = Set(items.map(\.id))
         let hidden = vm.selectedFindings.filter { !visible.contains($0.id) }.count
-        let totalBytes = items.reduce(Int64(0)) { $0 + $1.estimatedBytes }
+        let totalBytes = items.estimatedFootprint
 
         VStack(spacing: 0) {
             NeoPageHeader(

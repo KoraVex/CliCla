@@ -368,13 +368,13 @@ public struct AuditEntry: Codable, Sendable, Identifiable {
 }
 
 public extension Array where Element == Finding {
-    /// Count a selected subtree once. Separate trees can still share APFS extents.
     /// Items that no other item takes to the Trash together with its folder.
     var withoutNested: [Finding] {
         let folders = Set(filter { $0.action == .moveToTrash }.map(\.path))
         return filter { !$0.lies(inside: folders) }
     }
 
+    /// Count a selected subtree once. Separate trees can still share APFS extents.
     var estimatedFootprint: Int64 {
         let sizes = Dictionary(map { ($0.path, $0.estimatedBytes) }, uniquingKeysWith: Swift.max)
         return sizes.reduce(into: Int64(0)) { sum, pair in
