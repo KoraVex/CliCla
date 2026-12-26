@@ -80,6 +80,12 @@ public enum EnglishText {
         Template("Локальные снимки Time Machine ({} шт.)", "Local Time Machine snapshots ({})"),
         Template("Размер кэша {s}. Пробный запуск Homebrew нашёл объектов: {}. Показана оценка менеджера.",
                  "Cache size: {s}. Items found by the Homebrew dry run: {}. The size shown is Homebrew's own estimate."),
+        // Temporary files, worktrees and leftovers
+        Template("Временные файлы · {}", "Temporary files · {}"),
+        Template("Рабочая копия · {}", "Worktree · {}"),
+        Template("Служба без программы: {}", "Service without an app: {}"),
+        Template("Копирование прервалось {}. Восстановить устройство из этой копии нельзя.",
+                 "The backup was interrupted on {}. A device cannot be restored from it."),
         // SafetyGuard
         Template("Заблокировано SafetyGuard: {t}", "Blocked by SafetyGuard: {t}"),
         Template("Симлинк ведёт в защищённый путь ({}): {t}", "The symlink leads to a protected path ({}): {t}"),
@@ -126,6 +132,38 @@ public enum EnglishText {
     ]
 
     static let phrases: [String: String] = [
+        // MARK: Temporary files, worktrees and leftovers
+        "Временные файлы": "Temporary files",
+        "Лежит во временной папке и не менялось больше суток.": "In a temporary folder and unchanged for over a day.",
+        "Проверьте, что программа, создавшая файлы, закончила работу.": "Make sure the app that created the files is done with them.",
+        "Внутри есть базы, ключи или репозитории.": "It contains databases, keys or repositories.",
+        "Часть файлов менялась за последние сутки, внутри могут быть базы, ключи или репозитории.":
+            "Some files changed within the last day. It may contain databases, keys or repositories.",
+        "Закончите работу в программе, которая их создала, и повторите проверку.": "Finish the work in the app that created them and scan again.",
+        "Рабочие копии Git": "Git worktrees",
+        "Удалите командой git worktree remove. Файлы вне Git, например .env, исчезнут вместе с папкой.":
+            "Remove it with git worktree remove. Files outside Git, such as .env, go away with the folder.",
+        "Оставьте копию, пока работа в ней не закончена.": "Keep it until the work in it is finished.",
+        "Изменений нет, все коммиты уже есть в основной копии.": "No changes, and every commit is already in the main checkout.",
+        "Есть коммиты, которых нет в основной копии.": "It has commits that are not in the main checkout.",
+        "Есть незакоммиченные изменения.": "It has uncommitted changes.",
+        "Копия сейчас используется.": "It is in use right now.",
+        "Состояние копии не удалось проверить.": "Its state could not be checked.",
+        "Установщик, который Homebrew хранит после установки программы.": "The installer Homebrew keeps after installing the app.",
+        "Установленная программа продолжит работать. Для переустановки файл скачается снова.":
+            "The installed app keeps working. Reinstalling downloads the file again.",
+        "Незавершённая копия iPhone или iPad": "Unfinished iPhone or iPad backup",
+        "Удалите её в Finder: выберите устройство и нажмите «Управлять копиями».":
+            "Remove it in Finder: select the device and click Manage Backups.",
+        "В папках программ нет ни одной программы этого разработчика.": "The application folders have no app from this developer.",
+        "CliCla не удаляет системные службы. Нужен деинсталлятор разработчика или пароль администратора.":
+            "CliCla does not remove system services. Use the developer's uninstaller or an administrator password.",
+        "Скачанные пакеты обновлений программы.": "Downloaded update packages of the app.",
+        "Закройте программу. Незавершённое обновление скачается снова.": "Quit the app. An unfinished update will be downloaded again.",
+        "Папка лежит среди кэшей, но CliCla не знает её формат.": "The folder is among the caches, but CliCla does not know its format.",
+        "Проверьте содержимое. Скачанное или собранное программой придётся получать заново.":
+            "Check the contents. Whatever the app downloaded or built will have to be fetched again.",
+
         // MARK: Categories
         "Инструменты разработки": "Developer tools",
         "AI и Dev кэши": "AI and dev caches",

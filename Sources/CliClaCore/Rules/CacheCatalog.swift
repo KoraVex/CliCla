@@ -171,6 +171,29 @@ enum CacheCatalog {
         }
     }
 
+    /// electron-updater keeps the last downloaded package next to an unfinished one.
+    /// A package that changed within a day may still be waiting for the app to restart.
+    static func electronUpdaters(home: String, now: Date = Date()) -> [CleanupRule] {
+        let root = "Library/Caches"
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: home + "/" + root)) ?? []
+        let known: Set<String> = ["pending", "update.zip", "installer.zip", "current.blockmap", ".DS_Store"]
+        return names.sorted().compactMap { name in
+            let path = root + "/" + name, full = home + "/" + path
+            guard name.hasSuffix("-updater"), isDirectory(full),
+                  let entries = try? FileManager.default.contentsOfDirectory(atPath: full), !entries.isEmpty,
+                  Set(entries).isSubset(of: known) else { return nil }
+            let recent = ([full] + entries.map { full + "/" + $0 }).contains { item in
+                var st = stat()
+                return lstat(item, &st) != 0 || now.timeIntervalSince1970 - Double(st.st_mtimespec.tv_sec) < 86_400
+            }
+            return CleanupRule(id: "updater." + path, relativePath: path, displayName: name.dropLast(8) + " · обновления",
+                category: "Кэши приложений", risk: recent ? .personal : .review,
+                explanation: "Скачанные пакеты обновлений программы.",
+                consequence: recent ? "Завершите обновление в самом приложении."
+                    : "Закройте программу. Незавершённое обновление скачается снова.")
+        }
+    }
+
     static let spotify = "Library/Caches/com.spotify.client"
 
     /// Clearing the cache can take tracks saved for offline listening with it.

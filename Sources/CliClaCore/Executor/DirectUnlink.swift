@@ -37,7 +37,8 @@ enum DirectUnlink {
 
     private static func visit(_ name: String, in parent: Int32, device: dev_t?,
                               expected: FileIdentity? = nil, removing: Bool) throws {
-        guard name.lowercased() != ".git" else { throw POSIXError(.EPERM) }
+        // An empty `.git` file is a marker left by package managers, not a checkout.
+        guard name.lowercased() != ".git" || DiskScanner.isEmptyFile(name, in: parent) else { throw POSIXError(.EPERM) }
         func failure() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         var st = stat()
         guard fstatat(parent, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else { throw failure() }

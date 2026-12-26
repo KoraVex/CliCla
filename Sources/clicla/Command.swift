@@ -77,6 +77,10 @@ struct CliClaCLI {
                 let badge = f.source == .aiEstimate ? "[AI] " : ""
                 let warn = f.warnings.isEmpty ? "" : " ⚠️ \(f.warnings.map(core).joined(separator: "; "))"
                 print("  • \(CLIText.size(f.estimatedBytes, approximate: f.isApproximateSize)) \(badge)\(core(f.displayName)) — \(f.path)\(warn)")
+                // The state is the whole point of these: what is finished and how to remove it.
+                if ["Рабочие копии Git", "Резервные копии"].contains(f.category) {
+                    print("      \(core(f.explanation)) \(core(f.consequence))")
+                }
             }
         }
 

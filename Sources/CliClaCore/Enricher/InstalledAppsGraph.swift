@@ -51,9 +51,8 @@ public struct InstalledAppsGraph: Sendable {
 
         let fm = FileManager.default
         for dir in appDirs {
-            guard let items = try? fm.contentsOfDirectory(atPath: dir) else { continue }
-            for item in items where item.hasSuffix(".app") {
-                let appPath = (dir as NSString).appendingPathComponent(item)
+            for appPath in AppUninstaller.bundles(in: dir) ?? [] {
+                let item = (appPath as NSString).lastPathComponent
                 let baseName = (item as NSString).deletingPathExtension
                 appNames.insert(normalize(baseName))
 

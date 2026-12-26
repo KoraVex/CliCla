@@ -26,8 +26,22 @@ public final class RulesEngine: Sendable {
         public let grayZoneNodes: [ScannedNode]
     }
 
+    /// Every fixed path the rules will ask about, so that the main pass can measure it on the way.
+    func fixedPaths(home: String = NSHomeDirectory()) -> Set<String> {
+        Set(rules.map { home + "/" + $0.relativePath })
+    }
+
+    private static func isUnknownCache(_ node: ScannedNode, home: String) -> Bool {
+        let parent = (node.path as NSString).deletingLastPathComponent
+        let name = node.name.lowercased()
+        return (parent == home + "/Library/Caches" || parent == home + "/.cache")
+            && !name.hasPrefix("com.apple.") && !name.hasPrefix("com.clicla.")
+            && !["shipit", "updater", "sparkle"].contains(where: name.contains)
+    }
+
     public func evaluate(
         scannedNodes: [ScannedNode],
+        measured: [String: ScannedNode] = [:],
         scanner: DiskScanner,
         enricher: ContextEnricher,
         openFiles: ContextEnricher.OpenFilesSnapshot,
@@ -38,6 +52,7 @@ public final class RulesEngine: Sendable {
         var findings: [Finding] = []
         var matchedPaths = Set<String>()
         let scannedByPath = Dictionary(scannedNodes.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+            .merging(measured) { first, _ in first }
 
         // 1. Evaluate explicit deterministic rules (reuse scannedByPath cache, parallelize misses)
         final class LockedRuleHits: @unchecked Sendable {
@@ -58,7 +73,7 @@ public final class RulesEngine: Sendable {
         let media = CacheCatalog.telegramMedia(home: home)
         let protectedPaths = Set(media.map(\.relativePath))
         let discovered = (CacheCatalog.networkCaches(home: home) + CacheCatalog.jetBrainsCaches(home: home)
-            + GoBuildCache.discover(home: home)).filter { rule in
+            + GoBuildCache.discover(home: home) + (cachesOnly ? [] : CacheCatalog.electronUpdaters(home: home))).filter { rule in
             !paths.contains(rule.relativePath) && !paths.contains(where: {
                 rule.relativePath.hasPrefix($0 + "/") || $0.hasPrefix(rule.relativePath + "/")
             })
@@ -247,6 +262,19 @@ public final class RulesEngine: Sendable {
                     consequence: "При удалении данные могут потеряться, поэтому CliCla их не трогает.",
                     action: .moveToTrash, context: enricher.enrich(node: node, openFiles: openFiles),
                     isBlockedBySafety: true))
+                continue
+            }
+
+            // Apps must be able to rebuild what they keep in Caches. That is a reason to show it, not to preselect it.
+            if node.isDirectory && node.allocatedBytes >= grayZoneThresholdBytes && Self.isUnknownCache(node, home: home) {
+                findings.append(Finding(
+                    path: node.path, displayName: node.name, category: "Кэши приложений",
+                    estimatedBytes: node.allocatedBytes, isApproximateSize: node.hasHardlinksDeduplicated,
+                    risk: .review, source: .deterministicRule,
+                    explanation: "Папка лежит среди кэшей, но CliCla не знает её формат.",
+                    consequence: "Проверьте содержимое. Скачанное или собранное программой придётся получать заново.",
+                    action: .moveToTrash, context: enricher.enrich(node: node, openFiles: openFiles)
+                ).matchingSnapshot(node.scannedIdentity))
                 continue
             }
 

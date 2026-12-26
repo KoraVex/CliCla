@@ -71,6 +71,7 @@ public enum L10n {
         guard lang == .ru else { return kind }
         switch kind {
         case "Application Support": return "Данные программы"
+        case "App Folder": return "Папка программы"
         case "Caches": return "Кэш"
         case "Preferences": return "Настройки"
         case "Containers": return "Контейнер"

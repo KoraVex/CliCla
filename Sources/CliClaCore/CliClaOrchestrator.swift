@@ -46,7 +46,8 @@ public final class CliClaOrchestrator: Sendable {
             "\(home)/Library/Application Support",
             "\(home)/Library/Caches",
             "\(home)/Library/Developer",
-            "\(home)/.cache"
+            "\(home)/.cache",
+            "/Users/Shared"
         ]
     }
 
@@ -80,8 +81,20 @@ public final class CliClaOrchestrator: Sendable {
         async let metricsTask = Task.detached(priority: .userInitiated) { [metricsCollector] in
             (metricsCollector.collectVolumeMetrics(), metricsCollector.hasFullDiskAccess())
         }.value
-        async let scanTask = Task.detached(priority: .userInitiated) { [scanner] in
-            scanner.scanRoots(roots, cancellationToken: cancellationToken)
+        var options = DiskScanner.Options()
+        options.alsoMeasure = rulesEngine.fixedPaths()
+        options.collectRepositories = true
+        async let scanTask = Task.detached(priority: .userInitiated) { [scanner, options] in
+            scanner.scanRoots(roots, options: options, cancellationToken: cancellationToken)
+        }.value
+        // Homebrew and Xcode answer slowly and do not depend on the scan.
+        async let systemTask = Task.detached(priority: .userInitiated) { [scanner, metricsCollector] in
+            metricsCollector.collectSystemFindings(scanner: scanner)
+        }.value
+        async let extraTask = Task.detached(priority: .userInitiated) { [scanner] in
+            TemporaryFiles.findings(scanner: scanner, token: cancellationToken)
+                + SystemLeftovers.caskInstallers(scanner: scanner)
+                + SystemLeftovers.unfinishedBackups(scanner: scanner)
         }.value
         async let openFilesTask = Task.detached(priority: .userInitiated) { [enricher] in
             enricher.snapshotOpenFiles()
@@ -91,6 +104,7 @@ public final class CliClaOrchestrator: Sendable {
         }.value
 
         let ((metrics, fdaGranted), scanStats, openFiles, appsGraph) = await (metricsTask, scanTask, openFilesTask, appsGraphTask)
+        let (systemFindings, extraFindings) = await (systemTask, extraTask)
         if cancellationToken?.isCancelled == true {
             return ScanReport(durationSeconds: CFAbsoluteTimeGetCurrent() - start, metrics: metrics,
                               findings: [], grayZoneNodes: [], fullDiskAccessGranted: fdaGranted,
@@ -101,6 +115,7 @@ public final class CliClaOrchestrator: Sendable {
         onProgress?("Применяю правила очистки...")
         let eval = rulesEngine.evaluate(
             scannedNodes: scanStats.nodes,
+            measured: scanStats.measured,
             scanner: scanner,
             enricher: enricher,
             openFiles: openFiles,
@@ -113,12 +128,12 @@ public final class CliClaOrchestrator: Sendable {
                 totalScannedFiles: scanStats.totalFiles)
         }
         var allFindings = eval.findings
-        let system = metricsCollector.collectSystemFindings(scanner: scanner).map { raw in
+        let system = systemFindings.map { raw in
             var item = raw
             if let previous = eval.findings.first(where: { $0.path == item.path }) {
                 item.context = previous.context
                 item.risk = max(item.risk, previous.risk)
-            } else if let node = scanStats.nodes.first(where: { $0.path == item.path }) ?? scanner.measurePath(item.path) {
+            } else if let node = scanStats.nodes.first(where: { $0.path == item.path }) ?? scanStats.measured[item.path] ?? scanner.measurePath(item.path) {
                 item.context = enricher.enrich(node: node, openFiles: openFiles)
                 if node.containsRepository || node.containsPrivateState || node.inaccessibleCount > 0 {
                     item.risk = .personal
@@ -129,6 +144,17 @@ public final class CliClaOrchestrator: Sendable {
         let systemPaths = Set(system.map(\.path))
         allFindings.removeAll { systemPaths.contains($0.path) }
         allFindings.append(contentsOf: system)
+
+        allFindings += extraFindings.map { raw in
+            var item = raw
+            if item.context == .empty {
+                item.context = EnrichmentContext(openByProcesses: openFiles.processesUsing(prefix: item.path))
+            }
+            return item
+        }
+        allFindings += GitWorktrees.findings(repositories: scanStats.repositories, scanner: scanner,
+                                             openFiles: openFiles, token: cancellationToken)
+        allFindings += SystemLeftovers.orphanedServices(graph: appsGraph)
 
         let ignoredPaths = ignoreStore.loadPaths()
         let grayNodes = eval.grayZoneNodes.filter {

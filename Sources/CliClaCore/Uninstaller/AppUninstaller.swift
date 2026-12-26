@@ -107,6 +107,16 @@ public final class AppUninstaller: Sendable {
         return found
     }
 
+    /// Games keep their data next to the app: `/Applications/Game/Game.app`. The folder belongs to the app only
+    /// when no other app shares it.
+    static func ownFolder(of appPath: String, in directory: String, bundles: [String]) -> String? {
+        let folder = (appPath as NSString).deletingLastPathComponent
+        guard (folder as NSString).deletingLastPathComponent == directory,
+              !["Utilities", "Setapp"].contains((folder as NSString).lastPathComponent),
+              bundles.filter({ $0.hasPrefix(folder + "/") }) == [appPath] else { return nil }
+        return folder
+    }
+
     /// Extensions and login helpers live inside the app and leave their own containers.
     static func embeddedIdentifiers(_ appPath: String) -> [String] {
         ["Contents/PlugIns", "Contents/Extensions", "Contents/Library/LoginItems"].flatMap { folder -> [String] in
@@ -140,7 +150,8 @@ public final class AppUninstaller: Sendable {
         let index = libraryIndex()
 
         for dir in appDirectories {
-            for appPath in Self.bundles(in: dir) ?? [] {
+            let bundles = Self.bundles(in: dir) ?? []
+            for appPath in bundles {
                 if token?.isCancelled == true { return [] }
                 let entry = (appPath as NSString).lastPathComponent
                 let plistPath = (appPath as NSString).appendingPathComponent("Contents/Info.plist")
@@ -153,13 +164,21 @@ public final class AppUninstaller: Sendable {
                 let protected = bundleId.isEmpty || bundleId.lowercased().hasPrefix("com.apple.") ||
                     bundleId.lowercased() == "com.clicla.app"
                 let appSize = scanner.measurePath(appPath, token: token)?.allocatedBytes ?? 0
-                let related = protected ? [] : findRelatedArtifacts(
+                var related = protected ? [] : findRelatedArtifacts(
                     bundleId: bundleId,
                     appName: displayName,
                     embedded: Self.embeddedIdentifiers(appPath),
                     groups: Self.appGroups(appPath),
                     index: index
                 )
+                // Some games have no identifier. CliCla does not remove them, but their real size still matters.
+                if !protected || bundleId.isEmpty, let folder = Self.ownFolder(of: appPath, in: dir, bundles: bundles) {
+                    let bytes = (scanner.measurePath(folder, token: token)?.allocatedBytes ?? 0) - appSize
+                    if bytes > 0 {
+                        related.insert(RelatedAppArtifact(path: folder, kind: "App Folder", bytes: bytes,
+                            needsAdministrator: !Self.canMove(appPath) || !Self.canMove(folder)), at: 0)
+                    }
+                }
                 let running = !openFiles.processesUsing(prefix: appPath).isEmpty ||
                     (!bundleId.isEmpty && !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty)
 

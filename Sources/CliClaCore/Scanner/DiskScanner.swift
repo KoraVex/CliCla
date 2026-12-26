@@ -48,6 +48,10 @@ public final class DiskScanner: Sendable {
         public var minTopLevelBytes: Int64
         public var maxDepthForTopNodes: Int
         public var excludedPrefixes: [String]
+        /// Folders deeper than the reported level whose size is needed as well. One pass is enough for both.
+        public var alsoMeasure: Set<String> = []
+        /// Collect the roots of Git checkouts met on the way.
+        public var collectRepositories = false
 
         public init(
             minTopLevelBytes: Int64 = 10 * 1024 * 1024, // 10 MB
@@ -62,6 +66,9 @@ public final class DiskScanner: Sendable {
 
     public struct ScanStats: Sendable {
         public let nodes: [ScannedNode]
+        /// Results for `Options.alsoMeasure`, by path. A path that was not met has no entry.
+        public internal(set) var measured: [String: ScannedNode] = [:]
+        public internal(set) var repositories: [String] = []
         public let totalFiles: Int
         public let totalDirectories: Int
         public let deduplicatedHardlinks: Int
@@ -87,6 +94,7 @@ public final class DiskScanner: Sendable {
         var children: [String] = []
         var links: [FileIdentity: Int64] = [:]
         var duplicates = 0
+        var newest = Date.distantPast
 
         private static let secretNames: Set<String> = [
             ".ssh", ".gnupg", ".aws", ".kube", ".env", ".netrc", ".npmrc", ".git-credentials",
@@ -106,6 +114,8 @@ public final class DiskScanner: Sendable {
         private static let largestKeyFile: Int64 = 64 * 1024
 
         func observe(_ entry: ImmediateEntry) {
+            if entry.modTime > newest { newest = entry.modTime }
+            guard !entry.isEmptyGitMarker else { return }
             let name = entry.name
             if secrets && (repository || name.utf8.count != 4) { return }
             let lower = name.lowercased()
@@ -141,6 +151,7 @@ public final class DiskScanner: Sendable {
             secrets = secrets || child.secrets
             bytes += child.bytes
             duplicates += child.duplicates
+            newest = max(newest, child.newest)
             for (identity, size) in child.links {
                 if links[identity] != nil {
                     duplicates += 1
@@ -157,7 +168,7 @@ public final class DiskScanner: Sendable {
                         topChildrenNames: children, hasHardlinksDeduplicated: duplicates > 0,
                         containsRepository: repository, containsPrivateState: privateState,
                         containsSecrets: secrets,
-                        inaccessibleCount: errors)
+                        inaccessibleCount: errors, newestChange: newest)
         }
     }
 
@@ -165,6 +176,8 @@ public final class DiskScanner: Sendable {
         // Each branch has exactly one writer until concurrentPerform returns.
         let totals = Measure()
         var nodes: [ScannedNode] = []
+        var measured: [ScannedNode] = []
+        var repositories: [String] = []
     }
 
     public init() {}
@@ -233,6 +246,7 @@ public final class DiskScanner: Sendable {
             let job: Job
             let parent: Int?
             let report: Bool
+            let wanted: Bool
             let result: Results
         }
         var branches: [Branch] = []
@@ -244,7 +258,11 @@ public final class DiskScanner: Sendable {
             let index = branches.count
             let result = Results()
             let measure = result.totals
-            branches.append(Branch(job: job, parent: parent, report: report, result: result))
+            branches.append(Branch(job: job, parent: parent, report: report,
+                                   wanted: options.alsoMeasure.contains(job.path), result: result))
+            if options.collectRepositories, job.entry.isDirectory, job.entry.name == ".git" {
+                result.repositories.append((job.path as NSString).deletingLastPathComponent)
+            }
             measure.observe(job.entry)
             guard job.entry.isDirectory else { measure.addFile(job.entry, dev: job.dev); return }
             if depth >= partitionDepth || index >= 4096 {
@@ -278,14 +296,17 @@ public final class DiskScanner: Sendable {
         DispatchQueue.concurrentPerform(iterations: tasks.count) { i in
             if cancellationToken?.isCancelled == true { return }
             let branch = tasks[i]
-            walk(branch.job.path, into: branch.result.totals, requested: requested, options: options,
-                 token: cancellationToken, nodes: &branch.result.nodes)
+            walk(branch.job.path, into: branch.result, requested: requested, options: options,
+                 token: cancellationToken)
         }
         for branch in branches.reversed() {
             if cancellationToken?.isCancelled == true { break }
             let measure = branch.result.totals
             let job = branch.job
             results.nodes.append(contentsOf: branch.result.nodes)
+            results.measured.append(contentsOf: branch.result.measured)
+            results.repositories.append(contentsOf: branch.result.repositories)
+            if branch.wanted { results.measured.append(measure.node(job.path, entry: job.entry)) }
             if branch.report && (measure.bytes >= options.minTopLevelBytes || measure.files == 0 || measure.errors > 0) {
                 results.nodes.append(measure.node(job.path, entry: job.entry))
             }
@@ -298,9 +319,12 @@ public final class DiskScanner: Sendable {
         let sorted = results.nodes.sorted {
             $0.allocatedBytes == $1.allocatedBytes ? $0.path < $1.path : $0.allocatedBytes > $1.allocatedBytes
         }
-        return ScanStats(nodes: sorted, totalFiles: totals.files, totalDirectories: totals.dirs,
-                         deduplicatedHardlinks: totals.duplicates, inaccessibleCount: totals.errors,
-                         durationSeconds: CFAbsoluteTimeGetCurrent() - start)
+        var stats = ScanStats(nodes: sorted, totalFiles: totals.files, totalDirectories: totals.dirs,
+                              deduplicatedHardlinks: totals.duplicates, inaccessibleCount: totals.errors,
+                              durationSeconds: CFAbsoluteTimeGetCurrent() - start)
+        stats.measured = Dictionary(results.measured.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        stats.repositories = Set(results.repositories).sorted()
+        return stats
     }
 
     public func measurePath(_ path: String) -> ScannedNode? {
@@ -325,13 +349,13 @@ public final class DiskScanner: Sendable {
         let entry = ImmediateEntry(name: (expanded as NSString).lastPathComponent,
                                    isDirectory: kind == S_IFDIR, allocatedBytes: Int64(st.st_blocks) * 512,
                                    fileID: st.st_ino, linkCount: UInt32(st.st_nlink),
-                                   modTime: Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec)))
-        let measure = Measure()
+                                   modTime: Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec)),
+                                   isEmptyGitMarker: false)
+        let result = Results()
+        let measure = result.totals
         measure.observe(entry)
         if entry.isDirectory {
-            var nodes: [ScannedNode] = []
-            walk(expanded, into: measure, requested: [], options: Options(excludedPrefixes: [Self.deviceFS]),
-                 token: token, nodes: &nodes)
+            walk(expanded, into: result, requested: [], options: Options(excludedPrefixes: [Self.deviceFS]), token: token)
         } else {
             measure.addFile(entry, dev: st.st_dev)
         }
@@ -346,27 +370,30 @@ public final class DiskScanner: Sendable {
         let fileID: UInt64
         let linkCount: UInt32
         let modTime: Date
+        /// uv leaves an empty `.git` file so that Git ignores its cache. A checkout or a worktree is never empty.
+        let isEmptyGitMarker: Bool
     }
 
     private enum Work {
         case visit(String, Measure, Bool)
-        case finish(String, ImmediateEntry, Measure, Measure)
+        case finish(String, ImmediateEntry, Measure, Measure, reported: Bool, wanted: Bool)
     }
 
     // Only children of requested roots need separate accumulators. All deeper
     // descendants contribute directly to the nearest reported ancestor.
-    private func walk(_ path: String, into measure: Measure, requested: Set<String>, options: Options,
-                      token: ScanCancellationToken?, nodes: inout [ScannedNode]) {
+    private func walk(_ path: String, into result: Results, requested: Set<String>, options: Options,
+                      token: ScanCancellationToken?) {
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: Self.bufferSize, alignment: 8)
         defer { buffer.deallocate() }
-        var stack: [Work] = [.visit(path, measure, true)]
+        var stack: [Work] = [.visit(path, result.totals, true)]
         while let work = stack.popLast() {
             if token?.isCancelled == true { return }
             switch work {
-            case let .finish(child, entry, sub, parent):
-                if sub.bytes >= options.minTopLevelBytes || sub.files == 0 || sub.errors > 0 {
-                    nodes.append(sub.node(child, entry: entry))
+            case let .finish(child, entry, sub, parent, reported, wanted):
+                if reported && (sub.bytes >= options.minTopLevelBytes || sub.files == 0 || sub.errors > 0) {
+                    result.nodes.append(sub.node(child, entry: entry))
                 }
+                if wanted { result.measured.append(sub.node(child, entry: entry)) }
                 parent.merge(sub)
             case let .visit(dir, parent, collectNames):
                 let report = requested.contains(dir)
@@ -375,17 +402,21 @@ public final class DiskScanner: Sendable {
                     let child = entry.isDirectory || report || checkFileExclusions ? childPath(dir, entry.name) : ""
                     if !child.isEmpty && excluded(child, options: options) { return }
                     if collectNames && parent.children.count < 12 { parent.children.append(entry.name) }
-                    let sub = report ? Measure() : parent
+                    let wanted = entry.isDirectory && options.alsoMeasure.contains(child)
+                    let sub = report || wanted ? Measure() : parent
                     sub.observe(entry)
                     if entry.isDirectory {
-                        if report { stack.append(.finish(child, entry, sub, parent)) }
+                        if options.collectRepositories && entry.name == ".git" { result.repositories.append(dir) }
+                        if sub !== parent {
+                            stack.append(.finish(child, entry, sub, parent, reported: report, wanted: wanted))
+                        }
                         parent.dirs += 1
-                        stack.append(.visit(child, sub, report))
+                        stack.append(.visit(child, sub, sub !== parent))
                     } else {
                         sub.addFile(entry, dev: dev)
                         if report {
                             if sub.bytes >= options.minTopLevelBytes {
-                                nodes.append(sub.node(child, entry: entry))
+                                result.nodes.append(sub.node(child, entry: entry))
                             }
                             parent.merge(sub)
                         }
@@ -394,6 +425,12 @@ public final class DiskScanner: Sendable {
                 parent.errors += errors
             }
         }
+    }
+
+    /// The length decides, not the blocks: a compressed or offloaded file takes no blocks either.
+    static func isEmptyFile(_ name: String, in folder: Int32) -> Bool {
+        var st = stat()
+        return fstatat(folder, name, &st, AT_SYMLINK_NOFOLLOW) == 0 && st.st_mode & S_IFMT == S_IFREG && st.st_size == 0
     }
 
     private static let bufferSize = 64 * 1024
@@ -476,8 +513,11 @@ public final class DiskScanner: Sendable {
                         token?.record(childPath(dirPath, name), "fileID/attributes", 0)
                         errors += 1
                     }
+                    let marker = !isDir && allocSize == 0 && name.utf8.count == 4 && name.lowercased() == ".git"
+                        && Self.isEmptyFile(name, in: fd)
                     visit(ImmediateEntry(name: name, isDirectory: isDir, allocatedBytes: allocSize,
-                                         fileID: fileID, linkCount: linkCount, modTime: modTime), st.st_dev)
+                                         fileID: fileID, linkCount: linkCount, modTime: modTime,
+                                         isEmptyGitMarker: marker), st.st_dev)
                 }
                 cursor = cursor.advanced(by: Int(entryLength))
             }

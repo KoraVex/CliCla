@@ -111,6 +111,8 @@ public struct ScannedNode: Codable, Sendable, Identifiable, Equatable {
     public let inaccessibleCount: Int
     public let scannedIdentity: FileIdentity?
     public let hasHardlinksDeduplicated: Bool
+    /// The latest change of the folder or anything inside it.
+    public let newestChange: Date?
 
     public init(
         path: String,
@@ -125,8 +127,10 @@ public struct ScannedNode: Codable, Sendable, Identifiable, Equatable {
         containsRepository: Bool = false,
         containsPrivateState: Bool = false,
         containsSecrets: Bool = false,
-        inaccessibleCount: Int = 0
+        inaccessibleCount: Int = 0,
+        newestChange: Date? = nil
     ) {
+        self.newestChange = newestChange
         self.path = path
         self.name = name
         self.allocatedBytes = allocatedBytes

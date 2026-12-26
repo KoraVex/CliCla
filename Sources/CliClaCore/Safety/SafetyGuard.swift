@@ -17,7 +17,7 @@ public struct SafetyGuard: Sendable {
     public var hardStopExactPaths: Set<String> {
         [
             "/", "/System", "/usr", "/bin", "/sbin", "/etc", "/var", "/private",
-            "/Library", "/Applications", "/Users", "/private/var", "/private/etc", "/private/tmp", "/tmp",
+            "/Library", "/Applications", "/Users", "/Users/Shared", "/private/var", "/private/etc", "/private/tmp", "/tmp",
             homeDirectory,
             "\(homeDirectory)/Library",
             "\(homeDirectory)/Library/Application Support",

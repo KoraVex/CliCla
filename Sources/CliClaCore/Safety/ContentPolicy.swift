@@ -19,7 +19,20 @@ enum ContentPolicy {
             return nil
         }
         if node.containsSecrets { return unclear }
-        return node.containsPrivateState && !isXcodeBuild(node.path, home: home) ? unclear : nil
+        return node.containsPrivateState && !isXcodeBuild(node.path, home: home)
+            && !isPackageCache(node.path, home: home) ? unclear : nil
+    }
+
+    /// Package names such as `androidx.sqlite` look like databases, and the tools index their caches in real ones.
+    /// Both the exact place and the tag written by the tool are required. Keys and repositories still refuse.
+    static func isPackageCache(_ path: String, home: String) -> Bool {
+        guard [".gradle/caches", ".cache/uv", "Library/Caches/uv"].contains(where: { home + "/" + $0 == path }),
+              CacheCatalog.isDirectory(path) else { return false }
+        let tag = path + "/CACHEDIR.TAG"
+        var st = stat()
+        guard lstat(tag, &st) == 0, st.st_mode & S_IFMT == S_IFREG, st.st_size < 4096,
+              let data = FileManager.default.contents(atPath: tag) else { return false }
+        return data.starts(with: Data("Signature: 8a477f597d28d172789f06886806bc55".utf8))
     }
 
     /// Xcode keeps the state of a build in `build.db` and the index in `data.mdb`.

@@ -68,7 +68,8 @@ final class EnglishTextTests: XCTestCase {
                        "Scanner/SystemMetricsCollector.swift": 18,
                        "CliClaOrchestrator.swift": 4, "AI/AIAnalyzer.swift": 12, "Monitor/DiskMonitor.swift": 3,
                        "Updater/GitHubReleaseUpdater.swift": 15, "Updater/LocalRepoUpdater.swift": 4,
-                       "Scanner/LargeFilesScanner.swift": 6]
+                       "Scanner/LargeFilesScanner.swift": 6, "Scanner/TemporaryFiles.swift": 6,
+                       "Scanner/GitWorktrees.swift": 8, "Scanner/SystemLeftovers.swift": 8]
         for (file, count) in minimum {
             let source = try String(contentsOf: core.appendingPathComponent(file), encoding: .utf8)
             let found = Self.literals(in: source).filter { cyrillic($0) }

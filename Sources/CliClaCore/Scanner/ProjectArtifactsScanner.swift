@@ -78,7 +78,9 @@ public final class ProjectArtifactsScanner: Sendable {
         ArtifactSignature(folderName: ".astro", ecosystem: "Astro", requiredSiblingMarkers: ["package.json"]),
         ArtifactSignature(folderName: ".output", ecosystem: "Nuxt / Nitro", requiredSiblingMarkers: ["nuxt.config.ts", "nuxt.config.js", "nitro.config.ts"]),
         ArtifactSignature(folderName: ".dart_tool", ecosystem: "Dart / Flutter", requiredSiblingMarkers: ["pubspec.yaml"]),
-        ArtifactSignature(folderName: "build", ecosystem: "Flutter", requiredSiblingMarkers: ["pubspec.yaml"]),
+        ArtifactSignature(folderName: "build", ecosystem: "Flutter / Gradle",
+                          requiredSiblingMarkers: ["pubspec.yaml", "build.gradle", "build.gradle.kts"]),
+        ArtifactSignature(folderName: ".cxx", ecosystem: "Android NDK", requiredSiblingMarkers: ["build.gradle", "build.gradle.kts"]),
         ArtifactSignature(folderName: ".gradle", ecosystem: "Gradle", requiredSiblingMarkers: ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]),
         ArtifactSignature(folderName: ".tox", ecosystem: "Python", requiredSiblingMarkers: ["tox.ini", "pyproject.toml", "setup.cfg"]),
         ArtifactSignature(folderName: ".mypy_cache", ecosystem: "Python", requiredSiblingMarkers: ["pyproject.toml", "mypy.ini", "setup.cfg", "requirements.txt"]),
@@ -102,7 +104,7 @@ public final class ProjectArtifactsScanner: Sendable {
 
     private static let skipDescentNames: Set<String> = [
         ".git", "Library", ".Trash", "node_modules", "target", ".venv", "venv", ".build", "Pods", ".next", ".turbo", ".nuxt",
-        ".svelte-kit", ".angular", ".parcel-cache", ".astro", ".output", ".dart_tool", ".gradle", ".tox", ".mypy_cache", ".ruff_cache"
+        ".svelte-kit", ".angular", ".parcel-cache", ".astro", ".output", ".dart_tool", ".gradle", ".tox", ".mypy_cache", ".ruff_cache", ".cxx"
     ]
 
     public init() {}
@@ -151,7 +153,7 @@ public final class ProjectArtifactsScanner: Sendable {
                                 file.st_mode & S_IFMT == S_IFREG
                         }
                         let hasMarker = sig.requiredSiblingMarkers.contains(where: regular)
-                        // `build` is a common name: without a Flutter project next to it, it is an ordinary folder.
+                        // `build` is a common name: without a Flutter or Gradle project next to it, it is an ordinary folder.
                         if !hasMarker && name == "build" {
                             if depth < maxDepth { stack.append((childPath, depth + 1)) }
                             continue
@@ -163,9 +165,10 @@ public final class ProjectArtifactsScanner: Sendable {
                             case "target": locks = ["Cargo.lock"]
                             case ".build": locks = ["Package.resolved"]
                             case "Pods": locks = ["Podfile.lock"]
+                            case "build" where !regular("pubspec.yaml"): locks = sig.requiredSiblingMarkers
                             case ".dart_tool", "build": locks = ["pubspec.lock"]
                             // Caches of tools: nothing is downloaded again.
-                            case ".gradle", ".mypy_cache", ".ruff_cache": locks = sig.requiredSiblingMarkers
+                            case ".gradle", ".cxx", ".mypy_cache", ".ruff_cache": locks = sig.requiredSiblingMarkers
                             default: locks = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"]
                             }
                             candidates.append(Candidate(projectPath: dirPath, artifactPath: childPath,
