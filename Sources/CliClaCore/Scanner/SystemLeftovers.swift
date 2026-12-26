@@ -46,12 +46,19 @@ enum SystemLeftovers {
         }
     }
 
-    /// Services for all users whose developer has no app left. Removing them takes an administrator password.
+    /// Services for all users whose developer has no app left and whose program is not a command line tool. Removing them takes an administrator password.
     static func orphanedServices(graph: InstalledAppsGraph, library: String = "/Library") -> [Finding] {
         guard !graph.bundleIdentifiers.isEmpty else { return [] }
         func vendor(_ identifier: String) -> String? {
             let parts = identifier.lowercased().split(separator: ".")
             return parts.count >= 3 ? parts[0] + "." + parts[1] : nil
+        }
+        /// Shells and helpers in the same Library say nothing: they stay behind together with the service.
+        func hasProgram(_ service: NSDictionary) -> Bool {
+            let command = [service["Program"] as? String].compactMap { $0 } + (service["ProgramArguments"] as? [String] ?? [])
+            let system = ["/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/usr/libexec/", "/System/"]
+            guard let program = command.first(where: { path in path.hasPrefix("/") && !system.contains(where: path.hasPrefix) }) else { return false }
+            return !program.hasPrefix(library + "/") && FileManager.default.fileExists(atPath: program)
         }
         let known = Set(graph.bundleIdentifiers.compactMap(vendor)).union(["com.apple"])
         return ["LaunchDaemons", "LaunchAgents"].flatMap { folder -> [Finding] in
@@ -59,8 +66,8 @@ enum SystemLeftovers {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: base)) ?? []
             return names.sorted().compactMap { name in
                 let path = base + "/" + name
-                guard name.hasSuffix(".plist"), let label = NSDictionary(contentsOfFile: path)?["Label"] as? String,
-                      let owner = vendor(label), !known.contains(owner) else { return nil }
+                guard name.hasSuffix(".plist"), let service = NSDictionary(contentsOfFile: path), let label = service["Label"] as? String,
+                      let owner = vendor(label), !known.contains(owner), !hasProgram(service) else { return nil }
                 return Finding(
                     path: path, displayName: "Служба без программы: \(label)", category: "Остатки удалённых программ",
                     estimatedBytes: 4096, risk: .personal, source: .leftoverGraph,

@@ -123,21 +123,8 @@ public final class ContextEnricher: Sendable {
             let gitDir = (node.path as NSString).appendingPathComponent(".git")
             if FileManager.default.fileExists(atPath: gitDir) {
                 hasGit = true
-                let statusRes = ShellRunner.run(
-                    executable: "/usr/bin/git",
-                    arguments: ["--no-optional-locks", "-C", node.path, "status", "--porcelain"],
-                    timeoutSeconds: 3
-                )
-                if statusRes.exitCode != 0 || !statusRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    isDirty = true
-                }
-                let unpushedRes = ShellRunner.run(
-                    executable: "/usr/bin/git",
-                    arguments: ["-C", node.path, "rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"],
-                    timeoutSeconds: 3
-                )
-                let count = Int(unpushedRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
-                hasUnpushed = unpushedRes.exitCode != 0 || count != 0
+                isDirty = Git.hasUnsavedWork(node.path) ?? true
+                hasUnpushed = Git.unpublishedCommits(node.path) != 0
             }
         }
 
@@ -158,7 +145,7 @@ public final class ContextEnricher: Sendable {
     }
 }
 
-/// Remembers for a moment that a checkout is clean and published, so a batch of files from one project
+/// Remembers the state of a checkout for a moment, so a batch of files from one project
 /// does not repeat the same two slow questions for every file. What concerns the file itself is always asked again.
 final class RepositoryMemo {
     static let lifetime: Duration = .seconds(2)
@@ -186,20 +173,12 @@ extension ContextEnricher {
             var info = stat()
             if lstat(parent + "/.git", &info) == 0 {
                 guard info.st_mode & S_IFMT == S_IFDIR || info.st_mode & S_IFMT == S_IFREG else { return true }
-                let base = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-C", parent]
-                func git(_ args: [String]) -> ShellOutput {
-                    ShellRunner.run(executable: "/usr/bin/git", arguments: base + args, timeoutSeconds: 3)
-                }
                 let relative = String(path.dropFirst(parent.count + 1))
-                guard git(["check-ignore", "-q", "--", relative]).exitCode == 0 else { return true }
-                let tracked = git(["ls-files", "--", relative])
+                guard Git.run(parent, ["check-ignore", "-q", "--", relative]).exitCode == 0 else { return true }
+                let tracked = Git.run(parent, ["ls-files", "--", relative])
                 guard tracked.exitCode == 0, tracked.stdout.isEmpty else { return true }
                 let state = memo.state(parent) {
-                    let status = git(["status", "--porcelain"])
-                    guard status.exitCode == 0, status.stdout.isEmpty else { return .unsaved }
-                    let unpublished = git(["rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"])
-                    guard unpublished.exitCode == 0,
-                          let count = Int(unpublished.stdout.trimmingCharacters(in: .whitespacesAndNewlines)) else { return .unsaved }
+                    guard Git.hasUnsavedWork(parent) == false, let count = Git.unpublishedCommits(parent) else { return .unsaved }
                     return count == 0 ? .published : .unpublished
                 }
                 switch state {

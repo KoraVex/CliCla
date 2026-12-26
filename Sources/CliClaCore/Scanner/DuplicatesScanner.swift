@@ -288,11 +288,6 @@ public final class DuplicatesScanner: Sendable {
         digest(path: path, size: fileSize, sample: true)
     }
 
-    /// All or nothing: every chosen file must pass `removable`.
-    public func canRemove(_ items: [DuplicateFileItem], from groups: [DuplicateGroup]) -> Bool {
-        !items.isEmpty && Set(items.map(\.path)).count == items.count && removable(items, from: groups).count == items.count
-    }
-
     /// Reads the chosen files and one copy that stays, and returns the files that are still true duplicates.
     /// A changed file is left out alone. A group whose remaining copies all changed is left out whole.
     /// `progress` gets the bytes read so far and the bytes to read.

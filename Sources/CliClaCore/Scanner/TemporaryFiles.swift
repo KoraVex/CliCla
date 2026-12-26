@@ -38,9 +38,13 @@ enum TemporaryFiles {
         let children = Dictionary(grouping: stats.nodes.filter { $0.allocatedBytes >= smallestOffer }) {
             ($0.path as NSString).deletingLastPathComponent
         }
-        func isIdle(_ node: ScannedNode) -> Bool {
-            now.timeIntervalSince(node.newestChange ?? node.lastModified) >= idle
+        /// Unpacking, `cp -p` and a move keep the old dates inside. The date of the item itself tells when it arrived.
+        func lastUse(_ node: ScannedNode) -> Date {
+            var st = stat()
+            guard lstat(node.path, &st) == 0 else { return now }
+            return max(node.newestChange ?? node.lastModified, Date(timeIntervalSince1970: Double(st.st_ctimespec.tv_sec)))
         }
+        func isIdle(_ node: ScannedNode) -> Bool { now.timeIntervalSince(lastUse(node)) >= idle }
         func isClean(_ node: ScannedNode) -> Bool {
             ContentPolicy.refusal(node, source: .deterministicRule, home: NSHomeDirectory()) == nil
         }
@@ -59,7 +63,7 @@ enum TemporaryFiles {
                 consequence: "Проверьте, что программа, создавшая файлы, закончила работу.",
                 action: .moveToTrash
             ).matchingSnapshot(node.scannedIdentity)
-            let days = Freshness.days(since: node.newestChange ?? node.lastModified, now: now)
+            let days = Freshness.days(since: lastUse(node), now: now)
             item.freshness = Freshness(days >= Freshness.recentDays ? .outdated : .unsure, "Не менялось \(days) дн.")
             found.append(item)
             return node.allocatedBytes

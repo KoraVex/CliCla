@@ -190,30 +190,17 @@ public final class ProjectArtifactsScanner: Sendable {
             }
         }
 
-        let immutableCandidates = candidates
         // A module may be silent while the project around it is in daily work.
         let identities = Dictionary(uniqueKeysWithValues: Set(candidates.map(\.projectPath)).map {
             ($0, ProjectIdentity.locate($0) ?? ProjectIdentity(root: $0, mainCheckout: nil))
         })
         let roots = Set(identities.values.map(\.root)).sorted()
-        let activity = Dictionary(uniqueKeysWithValues: zip(roots, ProjectRegistry.concurrentMap(roots) {
+        let activity = Dictionary(uniqueKeysWithValues: zip(roots, concurrentMap(roots) {
             token?.isCancelled == true ? Date() : ProjectRegistry.lastActivity($0)
         }))
-        final class LockedArtifacts: @unchecked Sendable {
-            private let lock = NSLock()
-            var items: [ProjectArtifactRecord] = []
-            func append(_ record: ProjectArtifactRecord) {
-                lock.lock()
-                items.append(record)
-                lock.unlock()
-            }
-        }
-        let collected = LockedArtifacts()
-
-        DispatchQueue.concurrentPerform(iterations: immutableCandidates.count) { idx in
-            let cand = immutableCandidates[idx]
+        return concurrentMap(candidates) { cand -> ProjectArtifactRecord? in
             guard let measured = scanner.measurePath(cand.artifactPath, token: token),
-                  measured.allocatedBytes >= minBytes else { return }
+                  measured.allocatedBytes >= minBytes else { return nil }
 
             let lastActivity = projectLastActivityDate(projectPath: cand.projectPath, fallback: measured.lastModified)
             let inactiveDays = max(0, Int(Date().timeIntervalSince(lastActivity) / 86_400))
@@ -226,7 +213,7 @@ public final class ProjectArtifactsScanner: Sendable {
                 project: Freshness.days(since: activity[root] ?? now, now: now),
                 folder: Freshness.days(since: measured.newestChange ?? measured.lastModified, now: now))
 
-            let record = ProjectArtifactRecord(
+            return ProjectArtifactRecord(
                 projectName: projName,
                 projectPath: cand.projectPath,
                 artifactName: cand.signature.folderName,
@@ -240,10 +227,7 @@ public final class ProjectArtifactsScanner: Sendable {
                 hasLockfile: cand.locked,
                 freshness: freshness
             )
-            collected.append(record)
-        }
-
-        return collected.items.sorted { $0.allocatedBytes > $1.allocatedBytes }
+        }.compactMap { $0 }.sorted { $0.allocatedBytes > $1.allocatedBytes }
     }
 
     /// A known build folder whose whole project has been left alone, by the same measure as in `scan`.
@@ -288,7 +272,7 @@ public final class ProjectArtifactsScanner: Sendable {
     }
 
     /// Newest change anywhere in the project, build folders aside. An edit deep in the tree counts too.
-    /// A project too large to walk is treated as active, so it is never called inactive by mistake.
+    /// A project too large to walk or closed for reading is treated as active, so it is never called inactive by mistake.
     func projectLastActivityDate(projectPath: String, fallback: Date, limit: Int = 20_000) -> Date {
         var newest = Int(fallback.timeIntervalSince1970)
         var st = stat()
@@ -298,7 +282,7 @@ public final class ProjectArtifactsScanner: Sendable {
         var stack = [projectPath]
         var seen = 0
         while let folder = stack.popLast() {
-            let names = autoreleasepool { (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] }
+            guard let names = autoreleasepool(invoking: { try? FileManager.default.contentsOfDirectory(atPath: folder) }) else { return Date() }
             for name in names where name != ".DS_Store" && !Self.skipDescentNames.contains(name) {
                 seen += 1
                 guard seen <= limit else { return Date() }

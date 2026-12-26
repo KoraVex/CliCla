@@ -829,8 +829,7 @@ public final class CleanerViewModel {
         isCleaning = true
         let findingsList = records.map { largeFilesScanner.buildRemovalFinding(for: $0) }
         let results = await orchestrator.executor.execute(findings: findingsList, dryRun: false)
-        self.lastCleanupResults = results
-        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        await finishManualTrash(results)
         let removedPaths = Set(results.filter(\.succeeded).map(\.path))
         largeFiles.removeAll { removedPaths.contains($0.path) }
         isCleaning = false
@@ -841,8 +840,7 @@ public final class CleanerViewModel {
         isCleaning = true
         let findingsList = records.map { projectArtifactsScanner.buildRemovalFinding(for: $0) }
         let results = await orchestrator.executor.execute(findings: findingsList, dryRun: false)
-        self.lastCleanupResults = results
-        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        await finishManualTrash(results)
         let removedPaths = Set(results.filter(\.succeeded).map(\.path))
         projectArtifacts.removeAll { removedPaths.contains($0.artifactPath) }
         isCleaning = false

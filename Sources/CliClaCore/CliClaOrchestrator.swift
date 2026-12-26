@@ -89,14 +89,15 @@ public final class CliClaOrchestrator: Sendable {
             scanner.scanRoots(roots, options: options, cancellationToken: cancellationToken)
         }.value
         // Homebrew and Xcode answer slowly and do not depend on the scan.
-        async let systemTask = Task.detached(priority: .userInitiated) { [scanner, metricsCollector] in
+        // Plain tasks: a cancelled scan returns without waiting for them.
+        let systemTask = Task.detached(priority: .userInitiated) { [scanner, metricsCollector] in
             metricsCollector.collectSystemFindings(scanner: scanner)
-        }.value
-        async let extraTask = Task.detached(priority: .userInitiated) { [scanner] in
+        }
+        let extraTask = Task.detached(priority: .userInitiated) { [scanner] in
             TemporaryFiles.findings(scanner: scanner, token: cancellationToken)
                 + SystemLeftovers.caskInstallers(scanner: scanner)
                 + SystemLeftovers.unfinishedBackups(scanner: scanner)
-        }.value
+        }
         async let openFilesTask = Task.detached(priority: .userInitiated) { [enricher] in
             enricher.snapshotOpenFiles()
         }.value
@@ -105,7 +106,6 @@ public final class CliClaOrchestrator: Sendable {
         }.value
 
         let ((metrics, fdaGranted), scanStats, openFiles, appsGraph) = await (metricsTask, scanTask, openFilesTask, appsGraphTask)
-        let (systemFindings, extraFindings) = await (systemTask, extraTask)
         if cancellationToken?.isCancelled == true {
             return ScanReport(durationSeconds: CFAbsoluteTimeGetCurrent() - start, metrics: metrics,
                               findings: [], grayZoneNodes: [], fullDiskAccessGranted: fdaGranted,
@@ -132,7 +132,7 @@ public final class CliClaOrchestrator: Sendable {
                 totalScannedFiles: scanStats.totalFiles)
         }
         var allFindings = eval.findings
-        let system = systemFindings.map { raw in
+        let system = await systemTask.value.map { raw in
             var item = raw
             if let previous = eval.findings.first(where: { $0.path == item.path }) {
                 item.context = previous.context
@@ -149,7 +149,7 @@ public final class CliClaOrchestrator: Sendable {
         allFindings.removeAll { systemPaths.contains($0.path) }
         allFindings.append(contentsOf: system)
 
-        allFindings += extraFindings.map { raw in
+        allFindings += await extraTask.value.map { raw in
             var item = raw
             if item.context == .empty {
                 item.context = EnrichmentContext(openByProcesses: openFiles.processesUsing(prefix: item.path))

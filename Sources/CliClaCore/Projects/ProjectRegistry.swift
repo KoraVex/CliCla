@@ -52,23 +52,20 @@ struct ProjectRegistry: Sendable {
     /// Archives and changelogs describe the past, so they do not count.
     func mentions(of tokens: Set<String>, token: ScanCancellationToken? = nil) -> [String: [Entry]]? {
         guard !tokens.isEmpty else { return [:] }
-        let patterns = tokens.sorted().flatMap { ["-e", $0] }
         let searched = entries.filter { $0.project.mainCheckout == nil }
-        let found = Self.concurrentMap(searched) { entry -> Set<String>? in
-            if token?.isCancelled == true { return nil }
-            let isGit = ProjectIdentity.gitFolder(entry.project.root) != nil
-            let out = ShellRunner.run(executable: "/usr/bin/git",
-                arguments: ["-C", entry.project.root, "-c", "core.fsmonitor=false", "grep", isGit ? "--untracked" : "--no-index",
-                            "-h", "-o", "-I", "-F", "--no-color"] + patterns
-                    + ["--", ".", ":(exclude,icase)**/archive/**", ":(exclude,icase)**/_archive/**", ":(exclude,icase)**/changelog*",
-                       ":(exclude)**/node_modules/**", ":(exclude)**/.venv/**", ":(exclude)**/venv/**", ":(exclude)**/build/**",
-                       ":(exclude).claude/worktrees/**"],
-                timeoutSeconds: 8)
-            switch out.exitCode {
-            case 0: return Set(out.stdout.split(separator: "\n").map(String.init))
-            case 1: return []
-            default: return nil
+        let found = concurrentMap(searched) { entry -> Set<String>? in
+            var texts = Set<String>(), pending = tokens
+            // Printed matches never overlap, so a name whose beginning was swallowed by another one is searched again.
+            while !pending.isEmpty {
+                guard token?.isCancelled != true, let hits = Self.search(entry.project.root, pending) else { return nil }
+                texts.formUnion(hits)
+                let left = pending.filter { name in
+                    !texts.contains { $0.contains(name) } && hits.contains { Self.canSwallow($0, name) }
+                }
+                guard left.count < pending.count else { return nil }
+                pending = left
             }
+            return texts
         }
         var result: [String: [Entry]] = [:]
         for (entry, texts) in zip(searched, found) {
@@ -79,18 +76,22 @@ struct ProjectRegistry: Sendable {
         return result
     }
 
-    static func concurrentMap<Input: Sendable, Output: Sendable>(_ items: [Input], _ transform: @Sendable (Input) -> Output) -> [Output] {
-        let box = ResultBox<Output>(items.count)
-        DispatchQueue.concurrentPerform(iterations: items.count) { index in
-            let value = transform(items[index])
-            box.lock.withLock { box.values[index] = value }
+    /// The given texts as they occur in the project. nil when Git did not finish.
+    private static func search(_ root: String, _ texts: Set<String>) -> Set<String>? {
+        let scope = ProjectIdentity.gitFolder(root) != nil ? "--untracked" : "--no-index"
+        let out = Git.run(root, ["grep", scope, "-h", "-o", "-I", "-F", "--no-color"] + texts.sorted().flatMap { ["-e", $0] }
+            + ["--", ".", ":(exclude,icase)**/archive/**", ":(exclude,icase)**/_archive/**", ":(exclude,icase)**/changelog*",
+               ":(exclude)**/node_modules/**", ":(exclude)**/.venv/**", ":(exclude)**/venv/**", ":(exclude)**/build/**",
+               ":(exclude).claude/worktrees/**"], timeout: 8)
+        switch out.exitCode {
+        case 0: return Set(out.stdout.split(separator: "\n").map(String.init))
+        case 1: return []
+        default: return nil
         }
-        return box.values.map { $0! }
     }
-}
 
-private final class ResultBox<Value>: @unchecked Sendable {
-    let lock = NSLock()
-    var values: [Value?]
-    init(_ count: Int) { values = Array(repeating: nil, count: count) }
+    /// The end of the match is the beginning of the name.
+    static func canSwallow(_ match: String, _ name: String) -> Bool {
+        (1...max(1, min(match.count, name.count))).contains { match.suffix($0) == name.prefix($0) }
+    }
 }

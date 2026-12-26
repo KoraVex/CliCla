@@ -78,13 +78,13 @@ final class DiscoveryUITests: XCTestCase {
         }
 
         let paths = Set(result.groups[0].items.map(\.id))
-        XCTAssertFalse(SimilarScan.canRemove(paths, from: result.groups), "One file must stay")
-        XCTAssertTrue(SimilarScan.canRemove([folder.path + "/a.txt"], from: result.groups))
+        XCTAssertTrue(SimilarScan.removable(paths, from: result.groups).isEmpty, "One file must stay")
+        XCTAssertEqual(SimilarScan.removable([folder.path + "/a.txt"], from: result.groups), [folder.path + "/a.txt"])
         // One changed file must not block the others.
         try Data("changed".utf8).write(to: folder.appendingPathComponent("exact.txt"))
         XCTAssertEqual(SimilarScan.removable([folder.path + "/a.txt", folder.path + "/exact.txt"], from: result.groups), [folder.path + "/a.txt"])
         try fm.removeItem(atPath: folder.path + "/b.md")
-        XCTAssertFalse(SimilarScan.canRemove([folder.path + "/a.txt"], from: result.groups), "The kept file is gone")
+        XCTAssertTrue(SimilarScan.removable([folder.path + "/a.txt"], from: result.groups).isEmpty, "The kept file is gone")
 
         try Data("invalid".utf8).write(to: URL(fileURLWithPath: ignore.filePath))
         do { _ = try await SimilarScan.run(folder, ignore: ignore); XCTFail("Damaged exclusions must stop the scan") } catch {}

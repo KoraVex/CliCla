@@ -39,9 +39,14 @@ struct VersionedName: Equatable {
            rest[rest.index(before: match.range.lowerBound)] == "." { return nil }
         let after = rest[match.range.upperBound...]
         if after.first?.isNumber == true || (after.first == "." && after.dropFirst().first?.isNumber == true) { return nil }
-        let parts = match.0.split(separator: ".").compactMap { Int($0) }
-        guard parts.count == match.0.split(separator: ".").count else { return nil }
-        if parts.count == 3, parts[0] >= 1900 || parts[2] >= 1900 { return nil }
+        let texts = match.0.split(separator: "."), parts = texts.compactMap { Int($0) }
+        guard parts.count == texts.count else { return nil }
+        if parts.count == 3 {
+            if parts[0] >= 1900 || parts[2] >= 1900 { return nil }
+            // 25.12.10 and 10.12.25: two digits everywhere and a possible month in the middle.
+            if texts.allSatisfy({ $0.count == 2 }), (1...12).contains(parts[1]),
+               (1...31).contains(parts[0]) || (1...31).contains(parts[2]) { return nil }
+        }
         family = (rest[..<match.range.lowerBound] + "\u{0}" + after).lowercased()
         version = parts
         label = String(match.0)

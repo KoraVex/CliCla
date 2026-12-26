@@ -81,3 +81,10 @@ final class BatchRemovalTests: XCTestCase {
         XCTAssertTrue(scanner.removable(extras, from: groups, token: token).isEmpty)
     }
 }
+
+extension DuplicatesScanner {
+    /// All or nothing: every chosen file must pass `removable`.
+    func canRemove(_ items: [DuplicateFileItem], from groups: [DuplicateGroup]) -> Bool {
+        !items.isEmpty && removable(items, from: groups).count == items.count
+    }
+}

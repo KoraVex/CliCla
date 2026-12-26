@@ -779,6 +779,4 @@ enum SimilarScan {
         }
         return good
     }
-
-    static func canRemove(_ paths: Set<String>, from groups: [Group]) -> Bool { removable(paths, from: groups) == paths }
 }

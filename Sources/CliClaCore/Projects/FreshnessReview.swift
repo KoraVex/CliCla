@@ -136,13 +136,14 @@ struct FreshnessReview {
     private static let packages: Set<String> = ["zip", "dmg", "pkg", "apk", "aab", "ipa", "tar", "gz", "tgz", "xz", "whl", "exe", "msi", "deb", "vsix"]
 
     private func oldReleases() -> [Finding] {
-        registry.entries.flatMap { entry -> [Finding] in
+        let repositories = RepositoryMemo()
+        return registry.entries.flatMap { entry -> [Finding] in
             Set([entry.project.root] + entry.folders).sorted().flatMap { base in Self.outputs.map { base + "/" + $0 } }.flatMap { folder -> [Finding] in
                 let files = entries(folder).filter { !$0.isDirectory && Self.packages.contains(($0.name as NSString).pathExtension.lowercased()) }
                 return VersionFamilies(files).older.sorted { $0.key < $1.key }.compactMap { name, newer in
                     let path = folder + "/" + name
                     guard let node = scanner.measurePath(path, token: token), node.allocatedBytes >= minBytes else { return nil }
-                    let closed = ContextEnricher.protectedByRepository(path)
+                    let closed = ContextEnricher.protectedByRepository(path, memo: repositories)
                     var item = Finding(
                         path: path, displayName: entry.project.name + " · " + name, category: "Старые выпуски проектов",
                         estimatedBytes: node.allocatedBytes, risk: closed ? .personal : .review, source: .deterministicRule,
