@@ -96,7 +96,8 @@ final class CoverageTests: XCTestCase {
             relative(TemporaryFiles.findings(roots: [home + "/tmp"], scanner: scanner, now: now))
         }
         XCTAssertTrue(scan(Date()).isEmpty)
-        let later = Date().addingTimeInterval(25 * 3600)
+        XCTAssertNil(scan(Date().addingTimeInterval(6 * 86_400))["tmp/old"], "a build of this week is still fresh")
+        let later = Date().addingTimeInterval(8 * 86_400)
         XCTAssertEqual(scan(later), ["tmp/old": .review, "tmp/tool/s/session/build": .review])
         try write("tmp/fresh/a", megabytes: 101)
         XCTAssertEqual(scan(Date()), ["tmp/fresh": .personal], "a large fresh folder is shown but not offered")

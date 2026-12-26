@@ -68,10 +68,10 @@ struct ProjectArtifactsView: View {
 
                     Spacer()
 
-                    let selectable = Set(items.filter { !$0.isProtected }.map(\.id))
+                    let selectable = Set(items.filter(\.allowsBulkSelection).map(\.id))
                     if !selectable.isEmpty {
-                        NeoButton(title: t("Выбрать все", "Select all"), icon: .check, compact: true,
-                                  disabled: vm.isCleaning || selectable.isSubset(of: selectedIDs)) { selectedIDs = selectable }
+                        NeoButton(title: t("Выбрать устаревшие (\(selectable.count))", "Select outdated (\(selectable.count))"), icon: .check, compact: true,
+                                  disabled: vm.isCleaning || selectable.isSubset(of: selectedIDs)) { selectedIDs.formUnion(selectable) }
                     }
                 }
             }
@@ -127,12 +127,14 @@ struct ProjectArtifactsView: View {
                                             } else if rec.isProtected {
                                                 NeoTag(text: t("ЗАЩИЩЕНО", "PROTECTED"), color: NeoTheme.amber)
                                                     .help(t("В проекте есть несохранённые в Git изменения или часть папки не читается. CliCla такое не удаляет.", "The project has changes not saved in Git, or part of the folder cannot be read. CliCla does not remove it."))
-                                            } else if rec.inactiveDays >= 30 {
-                                                NeoTag(
-                                                    text: t("НЕ МЕНЯЛСЯ \(rec.inactiveDays) ДН.", "UNCHANGED \(rec.inactiveDays)D"),
-                                                    color: NeoTheme.phosphor
-                                                )
+                                            } else if let freshness = rec.freshness {
+                                                FreshnessTag(freshness: freshness, language: vm.language)
                                             }
+                                        }
+                                        if let freshness = rec.freshness {
+                                            Text(L10n.core(freshness.reason, lang: vm.language))
+                                                .font(NeoTheme.micro(10.5))
+                                                .foregroundStyle(NeoTheme.inkMuted)
                                         }
                                         Text(rec.artifactPath)
                                             .font(NeoTheme.micro(11))

@@ -61,7 +61,8 @@ struct FindingsListView: View {
             ) {
                 let selectable = Set(items.filter(vm.canBulkSelect).map(\.id))
                 if !selectable.isEmpty {
-                    NeoButton(title: selectable.count < allItems.count
+                    NeoButton(title: risk == .review ? t("Выбрать устаревшие (\(selectable.count))", "Select outdated (\(selectable.count))")
+                                : selectable.count < allItems.count
                                 ? t("Выбрать (\(selectable.count))", "Select (\(selectable.count))") : t("Выбрать все", "Select all"),
                               icon: .check, compact: true, disabled: vm.isCleaning || items.allSatisfy { $0.isSelected || !selectable.contains($0.id) }) {
                         vm.selectAll(selectable)
@@ -170,6 +171,8 @@ private struct FindingNeoRow: View {
                         }
                         if item.isBlockedBySafety {
                             NeoTag(text: t("ЗАЩИЩЕНО", "PROTECTED"), color: NeoTheme.crimson, inverted: true)
+                        } else if let freshness = item.freshness {
+                            FreshnessTag(freshness: freshness, language: language)
                         }
                     }
 
@@ -187,6 +190,12 @@ private struct FindingNeoRow: View {
                          + L10n.core(item.consequence, lang: language))
                         .font(NeoTheme.micro(10.5))
                         .foregroundStyle(NeoTheme.inkMuted)
+
+                    if !item.isBlockedBySafety, let freshness = item.freshness {
+                        Text(L10n.core(freshness.reason, lang: language))
+                            .font(NeoTheme.micro(10.5))
+                            .foregroundStyle(NeoTheme.inkMuted)
+                    }
 
                     ForEach(shownWarnings, id: \.self) { w in
                         HStack(spacing: 5) {
@@ -220,6 +229,19 @@ private struct FindingNeoRow: View {
                     }
                 }
             }
+        }
+    }
+}
+
+struct FreshnessTag: View {
+    let freshness: Freshness
+    let language: AppLanguage
+
+    var body: some View {
+        switch freshness.state {
+        case .current: NeoTag(text: L10n.t("АКТУАЛЬНОЕ", "CURRENT", lang: language), color: NeoTheme.cobalt)
+        case .outdated: NeoTag(text: L10n.t("УСТАРЕЛО", "OUTDATED", lang: language), color: NeoTheme.phosphor)
+        case .unsure: NeoTag(text: L10n.t("НЕ УВЕРЕН", "NOT SURE", lang: language), color: NeoTheme.amber)
         }
     }
 }

@@ -14,8 +14,13 @@ final class CoreTextTests: XCTestCase {
                     source: source, explanation: "", consequence: "", action: action)
         }
         let vm = CleanerViewModel()
-        let safe = item(.safe), review = item(.review)
-        let skipped = [item(.review, .aiEstimate), item(.review, .deterministicRule, .directUnlink), item(.personal)]
+        func marked(_ state: Freshness.State, _ source: ClassificationSource = .deterministicRule) -> Finding {
+            var marked = item(.review, source)
+            marked.freshness = Freshness(state, "")
+            return marked
+        }
+        let safe = item(.safe), review = marked(.outdated)
+        let skipped = [item(.review), marked(.current), marked(.unsure), marked(.outdated, .aiEstimate), item(.review, .deterministicRule, .directUnlink), item(.personal)]
         vm.findings = [safe, review] + skipped
         vm.selectAll(Set(vm.findings.map(\.id)))
         XCTAssertEqual(Set(vm.selectedFindings.map(\.id)), [safe.id, review.id])

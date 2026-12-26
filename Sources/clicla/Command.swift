@@ -3,6 +3,15 @@ import CliClaCore
 
 private func t(_ ru: String, _ en: String) -> String { CLIText.t(ru, en) }
 private func core(_ text: String) -> String { CLIText.core(text) }
+private func label(_ freshness: Freshness?) -> String {
+    guard let freshness else { return "" }
+    let state = switch freshness.state {
+    case .current: t("АКТУАЛЬНОЕ", "CURRENT")
+    case .outdated: t("УСТАРЕЛО", "OUTDATED")
+    case .unsure: t("НЕ УВЕРЕН", "NOT SURE")
+    }
+    return "[\(state)] \(core(freshness.reason))"
+}
 
 @main
 struct CliClaCLI {
@@ -77,6 +86,7 @@ struct CliClaCLI {
                 let badge = f.source == .aiEstimate ? "[AI] " : ""
                 let warn = f.warnings.isEmpty ? "" : " ⚠️ \(f.warnings.map(core).joined(separator: "; "))"
                 print("  • \(CLIText.size(f.estimatedBytes, approximate: f.isApproximateSize)) \(badge)\(core(f.displayName)) — \(f.path)\(warn)")
+                if !f.isBlockedBySafety, f.freshness != nil { print("      \(label(f.freshness))") }
                 // The state is the whole point of these: what is finished and how to remove it.
                 if ["Рабочие копии Git", "Резервные копии"].contains(f.category) {
                     print("      \(core(f.explanation)) \(core(f.consequence))")
@@ -221,6 +231,7 @@ struct CliClaCLI {
         for rec in items.prefix(30) {
             let activeTag = rec.isActive ? t(" [АКТИВЕН: \(rec.activeProcesses.prefix(2).joined(separator: ", "))]", " [ACTIVE: \(rec.activeProcesses.prefix(2).joined(separator: ", "))]") : t(" (неактивен \(rec.inactiveDays)d)", " (idle \(rec.inactiveDays)d)")
             print("  • \(CLIText.size(rec.allocatedBytes)) [\(rec.ecosystem)] \(rec.projectName)/\(rec.artifactName)\(activeTag) — \(rec.artifactPath)")
+            print("      \(rec.isProtected ? t("[ЗАЩИЩЕНО] ", "[PROTECTED] ") : "")\(label(rec.freshness))")
         }
     }
 

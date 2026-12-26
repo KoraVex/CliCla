@@ -121,6 +121,20 @@ public enum EnglishText {
         Template("update.sh не найден в {}", "update.sh was not found in {}"),
         Template("update.sh завершился с кодом {}", "update.sh exited with code {}"),
         Template("Не удалось выгрузить из локального кэша iCloud: {}", "Could not remove the local iCloud copy: {}"),
+        Template("Менялось {} дн. назад.", "Changed {} d ago."),
+        Template("Не менялось {} дн.", "Unchanged for {} days."),
+        Template("Рядом есть версия {}, но этот файл появился позже.", "Version {} is next to it, but this file was made later."),
+        Template("Рядом есть версия {}, но эта может быть нужна другому проекту.", "Version {} is next to it, but another project may need this one."),
+        Template("Рядом есть версия {}, но прежний выпуск может понадобиться для отката.", "Version {} is next to it, but an earlier release may be needed for a rollback."),
+        Template("Рядом есть версия {}.", "Version {} is next to it."),
+        Template("Найденным проектам Gradle {} не нужен, но папка недавно менялась.", "The projects found do not need Gradle {}, but the folder changed recently."),
+        Template("Gradle {} нужен только рабочим копиям Git, но не основным проектам.", "Only Git worktrees need Gradle {}, the main projects do not."),
+        Template("Ни один найденный проект не использует Gradle {}.", "None of the projects found uses Gradle {}."),
+        Template("Похоже на старое, но упоминается в проекте {}.", "Looks old, but project {} mentions it."),
+        Template("Упоминается в проекте {}.", "Mentioned in project {}."),
+        Template("Эта часть не менялась {} дн., но сам проект в работе.", "This part is unchanged for {} days, but the project is in use."),
+        Template("Проект не менялся {} дн.", "The project is unchanged for {} days."),
+        Template("Папка сборки {}; оценка простоя по метаданным {} дн.", "Build folder of {}, idle for about {} days by file dates."),
         Template("Крупный файл ({}), не открывали {} дн.", "Large file ({}), not opened for {} days."),
         // Rule names built from an application name. They only look at the ending, so they go last.
         Template("{} · сеть", "{} · network"),
@@ -128,17 +142,35 @@ public enum EnglishText {
         Template("{} · обновления", "{} · updates"),
         Template("{} · кэш графики", "{} · graphics cache"),
         Template("{} · модули Metal", "{} · Metal modules"),
-        Template("Codex · браузер · {}", "Codex · browser · {}")
+        Template("Codex · браузер · {}", "Codex · browser · {}"),
+        Template("{t} · {}", "{t} · {}")
     ]
 
     static let phrases: [String: String] = [
+        // MARK: Freshness
+        "Сборочные артефакты проектов": "Project build folders",
+        "Проверьте локальные изменения и доступность зависимостей перед повторной сборкой.":
+            "Before building again, check local edits and whether dependencies are available.",
+        "Сверяю находки с проектами...": "Comparing the items with your projects...",
+        "Менялось за последние сутки.": "Changed within the last day.",
+        "Самая новая версия из лежащих рядом.": "The newest of the versions next to it.",
+        "Нет признаков, по которым можно судить.": "Nothing here shows whether it is needed.",
+        "Рядом есть более поздний файл с тем же именем.": "A later file with the same name is next to it.",
+        "Не удалось проверить, нужен ли файл проектам.": "Could not check whether projects need it.",
+        "Проект сейчас открыт.": "The project is open now.",
+        "Проектом пользовались за последние две недели.": "The project was used in the last two weeks.",
+        "Отдельная версия внутри папки, остальное содержимое не затрагивается.": "One version inside the folder. The rest of it is not touched.",
+        "Старые выпуски проектов": "Old project releases",
+        "Файл хранится в Git, или в проекте есть неопубликованные изменения.": "The file is kept in Git, or the project has unpublished changes.",
+        "Собранный пакет прежней версии проекта.": "A built package of an earlier project version.",
+        "Для возврата к этой версии пакет придётся собрать заново.": "To return to this version, the package has to be built again.",
         // MARK: Temporary files, worktrees and leftovers
         "Временные файлы": "Temporary files",
-        "Лежит во временной папке и не менялось больше суток.": "In a temporary folder and unchanged for over a day.",
+        "Лежит во временной папке и не менялось больше недели.": "In a temporary folder and unchanged for over a week.",
         "Проверьте, что программа, создавшая файлы, закончила работу.": "Make sure the app that created the files is done with them.",
         "Внутри есть базы, ключи или репозитории.": "It contains databases, keys or repositories.",
-        "Часть файлов менялась за последние сутки, внутри могут быть базы, ключи или репозитории.":
-            "Some files changed within the last day. It may contain databases, keys or repositories.",
+        "Часть файлов менялась за последнюю неделю, внутри могут быть базы, ключи или репозитории.":
+            "Some files changed within the last week. It may contain databases, keys or repositories.",
         "Закончите работу в программе, которая их создала, и повторите проверку.": "Finish the work in the app that created them and scan again.",
         "Рабочие копии Git": "Git worktrees",
         "Удалите командой git worktree remove. Файлы вне Git, например .env, исчезнут вместе с папкой.":

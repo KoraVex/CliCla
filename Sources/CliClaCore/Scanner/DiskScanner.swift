@@ -52,6 +52,8 @@ public final class DiskScanner: Sendable {
         public var alsoMeasure: Set<String> = []
         /// Collect the roots of Git checkouts met on the way.
         public var collectRepositories = false
+        /// Collect the user's folders inside this home folder that hold a project file.
+        public var collectProjectsInHome: String?
 
         public init(
             minTopLevelBytes: Int64 = 10 * 1024 * 1024, // 10 MB
@@ -69,6 +71,7 @@ public final class DiskScanner: Sendable {
         /// Results for `Options.alsoMeasure`, by path. A path that was not met has no entry.
         public internal(set) var measured: [String: ScannedNode] = [:]
         public internal(set) var repositories: [String] = []
+        public internal(set) var projectFolders: [String] = []
         public let totalFiles: Int
         public let totalDirectories: Int
         public let deduplicatedHardlinks: Int
@@ -178,6 +181,11 @@ public final class DiskScanner: Sendable {
         var nodes: [ScannedNode] = []
         var measured: [ScannedNode] = []
         var repositories: [String] = []
+        var projectFolders: [String] = []
+    }
+
+    private func holdsProjects(_ folder: String, _ options: Options) -> Bool {
+        options.collectProjectsInHome.map { ProjectIdentity.isUserFolder(folder, home: $0) } ?? false
     }
 
     public init() {}
@@ -271,10 +279,12 @@ public final class DiskScanner: Sendable {
             }
             var subjobs: [Job] = []
             let expose = requested.contains(job.path)
+            let mayHoldProject = holdsProjects(job.path, options)
             measure.errors += enumerate(job.path, buffer: buffer, token: cancellationToken) { entry, dev in
                 let child = childPath(job.path, entry.name)
                 guard !excluded(child, options: options) else { return }
                 if measure.children.count < 12 { measure.children.append(entry.name) }
+                if mayHoldProject && ProjectIdentity.marks(entry.name) { result.projectFolders.append(job.path) }
                 // A small file would never be reported. Do not allocate a branch for each of them.
                 if entry.isDirectory || (expose && entry.allocatedBytes >= options.minTopLevelBytes) {
                     subjobs.append(Job(path: child, entry: entry, dev: dev))
@@ -306,6 +316,7 @@ public final class DiskScanner: Sendable {
             results.nodes.append(contentsOf: branch.result.nodes)
             results.measured.append(contentsOf: branch.result.measured)
             results.repositories.append(contentsOf: branch.result.repositories)
+            results.projectFolders.append(contentsOf: branch.result.projectFolders)
             if branch.wanted { results.measured.append(measure.node(job.path, entry: job.entry)) }
             if branch.report && (measure.bytes >= options.minTopLevelBytes || measure.files == 0 || measure.errors > 0) {
                 results.nodes.append(measure.node(job.path, entry: job.entry))
@@ -324,6 +335,7 @@ public final class DiskScanner: Sendable {
                               durationSeconds: CFAbsoluteTimeGetCurrent() - start)
         stats.measured = Dictionary(results.measured.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         stats.repositories = Set(results.repositories).sorted()
+        stats.projectFolders = Set(results.projectFolders).sorted()
         return stats
     }
 
@@ -397,11 +409,13 @@ public final class DiskScanner: Sendable {
                 parent.merge(sub)
             case let .visit(dir, parent, collectNames):
                 let report = requested.contains(dir)
+                let mayHoldProject = holdsProjects(dir, options)
                 let checkFileExclusions = options.excludedPrefixes.contains { $0.hasPrefix(dir + "/") }
                 let errors = enumerate(dir, buffer: buffer, token: token) { entry, dev in
                     let child = entry.isDirectory || report || checkFileExclusions ? childPath(dir, entry.name) : ""
                     if !child.isEmpty && excluded(child, options: options) { return }
                     if collectNames && parent.children.count < 12 { parent.children.append(entry.name) }
+                    if mayHoldProject && ProjectIdentity.marks(entry.name) { result.projectFolders.append(dir) }
                     let wanted = entry.isDirectory && options.alsoMeasure.contains(child)
                     let sub = report || wanted ? Measure() : parent
                     sub.observe(entry)

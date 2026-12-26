@@ -15,6 +15,10 @@ public struct ProjectArtifactRecord: Identifiable, Codable, Sendable, Hashable {
 
     public let isProtected: Bool
     public let hasLockfile: Bool
+    public let freshness: Freshness?
+
+    /// Only build folders of projects that are clearly left alone. The rest is chosen one by one.
+    public var allowsBulkSelection: Bool { !isProtected && freshness?.state == .outdated }
 
     public var isActive: Bool { !activeProcesses.isEmpty }
 
@@ -28,7 +32,8 @@ public struct ProjectArtifactRecord: Identifiable, Codable, Sendable, Hashable {
         inactiveDays: Int,
         activeProcesses: [String] = [],
         isProtected: Bool = false,
-        hasLockfile: Bool = false
+        hasLockfile: Bool = false,
+        freshness: Freshness? = nil
     ) {
         self.projectName = projectName
         self.projectPath = projectPath
@@ -41,6 +46,7 @@ public struct ProjectArtifactRecord: Identifiable, Codable, Sendable, Hashable {
         self.activeProcesses = activeProcesses
         self.isProtected = isProtected || !activeProcesses.isEmpty
         self.hasLockfile = hasLockfile
+        self.freshness = freshness
     }
 }
 
@@ -185,6 +191,14 @@ public final class ProjectArtifactsScanner: Sendable {
         }
 
         let immutableCandidates = candidates
+        // A module may be silent while the project around it is in daily work.
+        let identities = Dictionary(uniqueKeysWithValues: Set(candidates.map(\.projectPath)).map {
+            ($0, ProjectIdentity.locate($0) ?? ProjectIdentity(root: $0, mainCheckout: nil))
+        })
+        let roots = Set(identities.values.map(\.root)).sorted()
+        let activity = Dictionary(uniqueKeysWithValues: zip(roots, ProjectRegistry.concurrentMap(roots) {
+            token?.isCancelled == true ? Date() : ProjectRegistry.lastActivity($0)
+        }))
         final class LockedArtifacts: @unchecked Sendable {
             private let lock = NSLock()
             var items: [ProjectArtifactRecord] = []
@@ -204,7 +218,13 @@ public final class ProjectArtifactsScanner: Sendable {
             let lastActivity = projectLastActivityDate(projectPath: cand.projectPath, fallback: measured.lastModified)
             let inactiveDays = max(0, Int(Date().timeIntervalSince(lastActivity) / 86_400))
             let procs = openFiles?.processesUsing(prefix: cand.projectPath) ?? []
-            let projName = (cand.projectPath as NSString).lastPathComponent
+            let identity = identities[cand.projectPath]
+            let root = identity?.root ?? cand.projectPath
+            let projName = (identity?.name ?? (cand.projectPath as NSString).lastPathComponent) + cand.projectPath.dropFirst(root.count)
+            let now = Date()
+            let freshness = Self.freshness(processes: procs, module: Freshness.days(since: lastActivity, now: now),
+                project: Freshness.days(since: activity[root] ?? now, now: now),
+                folder: Freshness.days(since: measured.newestChange ?? measured.lastModified, now: now))
 
             let record = ProjectArtifactRecord(
                 projectName: projName,
@@ -217,12 +237,21 @@ public final class ProjectArtifactsScanner: Sendable {
                 activeProcesses: procs,
                 isProtected: measured.containsRepository || measured.inaccessibleCount > 0
                     || ContextEnricher.protectedByRepository(cand.artifactPath),
-                hasLockfile: cand.locked
+                hasLockfile: cand.locked,
+                freshness: freshness
             )
             collected.append(record)
         }
 
         return collected.items.sorted { $0.allocatedBytes > $1.allocatedBytes }
+    }
+
+    static func freshness(processes: [String], module: Int, project: Int, folder: Int) -> Freshness {
+        if !processes.isEmpty { return Freshness(.current, "Проект сейчас открыт.") }
+        let days = min(module, folder)
+        if days < Freshness.recentDays { return Freshness(.current, "Проектом пользовались за последние две недели.") }
+        if project < Freshness.recentDays { return Freshness(.unsure, "Эта часть не менялась \(days) дн., но сам проект в работе.") }
+        return Freshness(min(days, project) >= Freshness.oldDays ? .outdated : .unsure, "Проект не менялся \(min(days, project)) дн.")
     }
 
     public func buildRemovalFinding(for record: ProjectArtifactRecord) -> Finding {

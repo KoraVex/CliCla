@@ -84,6 +84,7 @@ public final class CliClaOrchestrator: Sendable {
         var options = DiskScanner.Options()
         options.alsoMeasure = rulesEngine.fixedPaths()
         options.collectRepositories = true
+        options.collectProjectsInHome = NSHomeDirectory()
         async let scanTask = Task.detached(priority: .userInitiated) { [scanner, options] in
             scanner.scanRoots(roots, options: options, cancellationToken: cancellationToken)
         }.value
@@ -112,6 +113,9 @@ public final class CliClaOrchestrator: Sendable {
         }
         await cacheStore.saveSnapshots(scanStats.nodes, roots: roots)
 
+        async let registryTask = Task.detached(priority: .userInitiated) { [folders = scanStats.projectFolders] in
+            ProjectRegistry.build(folders: folders, token: cancellationToken)
+        }.value
         onProgress?("Применяю правила очистки...")
         let eval = rulesEngine.evaluate(
             scannedNodes: scanStats.nodes,
@@ -155,6 +159,13 @@ public final class CliClaOrchestrator: Sendable {
         allFindings += GitWorktrees.findings(repositories: scanStats.repositories, scanner: scanner,
                                              openFiles: openFiles, token: cancellationToken)
         allFindings += SystemLeftovers.orphanedServices(graph: appsGraph)
+
+        onProgress?("Сверяю находки с проектами...")
+        let registry = await registryTask
+        var changed = scanStats.measured.mapValues { $0.newestChange ?? $0.lastModified }
+        for node in scanStats.nodes { changed[node.path] = node.newestChange ?? node.lastModified }
+        allFindings = FreshnessReview(registry: registry, scanner: scanner, openFiles: openFiles, token: cancellationToken)
+            .apply(to: allFindings, changed: changed)
 
         let ignoredPaths = ignoreStore.loadPaths()
         let grayNodes = eval.grayZoneNodes.filter {

@@ -193,6 +193,23 @@ public struct Finding: Codable, Sendable, Identifiable, Equatable {
     public let scannedIdentity: FileIdentity?
     var previewDigest: String?
     public var isBlockedBySafety: Bool
+    /// nil when the question does not apply: safe caches, personal data and commands of other programs.
+    public var freshness: Freshness?
+
+    public func lies(inside folders: Set<String>) -> Bool {
+        var parent = (path as NSString).deletingLastPathComponent
+        while !parent.isEmpty, parent != "/" {
+            if folders.contains(parent) { return true }
+            parent = (parent as NSString).deletingLastPathComponent
+        }
+        return false
+    }
+
+    /// "Select all" takes what is safe or clearly outdated. Anything current or unclear is chosen one by one.
+    public var allowsBulkSelection: Bool {
+        guard !isBlockedBySafety, source != .aiEstimate else { return false }
+        return risk == .safe || (risk == .review && action == .moveToTrash && freshness?.state == .outdated)
+    }
 
     public init(
         id: String = UUID().uuidString,
@@ -352,6 +369,12 @@ public struct AuditEntry: Codable, Sendable, Identifiable {
 
 public extension Array where Element == Finding {
     /// Count a selected subtree once. Separate trees can still share APFS extents.
+    /// Items that no other item takes to the Trash together with its folder.
+    var withoutNested: [Finding] {
+        let folders = Set(filter { $0.action == .moveToTrash }.map(\.path))
+        return filter { !$0.lies(inside: folders) }
+    }
+
     var estimatedFootprint: Int64 {
         let sizes = Dictionary(map { ($0.path, $0.estimatedBytes) }, uniquingKeysWith: Swift.max)
         return sizes.reduce(into: Int64(0)) { sum, pair in

@@ -659,10 +659,9 @@ public final class CleanerViewModel {
         }
     }
 
-    /// "Select all" for the review list: only what the Trash can give back, and never an AI estimate.
+    /// "Select all" for the review list: only what is clearly outdated and can be taken back from the Trash.
     func canBulkSelect(_ item: Finding) -> Bool {
-        guard !item.isBlockedBySafety, item.source != .aiEstimate else { return false }
-        return item.risk == .safe || (item.risk == .review && item.action == .moveToTrash)
+        item.allowsBulkSelection
     }
 
     func selectAll(_ ids: Set<String>) {
@@ -694,12 +693,14 @@ public final class CleanerViewModel {
         errorBanner = nil
         statusMessage = L10n.t("Выполняю безопасную очистку...", "Running safe cleanup...", lang: language)
 
-        let results = await orchestrator.executor.execute(findings: targets, dryRun: false)
+        let results = await orchestrator.executor.execute(findings: targets.withoutNested, dryRun: false)
         self.lastCleanupResults = results
         self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
 
-        let succeededIDs = Set(results.filter(\.succeeded).map(\.findingId))
-        findings.removeAll { succeededIDs.contains($0.id) }
+        let succeeded = results.filter(\.succeeded)
+        let succeededIDs = Set(succeeded.map(\.findingId))
+        let movedFolders = Set(succeeded.filter { $0.action == .moveToTrash }.map(\.path))
+        findings.removeAll { succeededIDs.contains($0.id) || $0.lies(inside: movedFolders) }
         Task { await refreshTrashSize() }
         statusMessage = actionSummary(results.filter(\.succeeded).map(\.action))
         isCleaning = false

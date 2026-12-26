@@ -3,7 +3,7 @@ import Foundation
 /// Large leftovers in `/private/tmp` and the user's own temporary folder. macOS clears them only now and then.
 /// Untouched parts are offered for review; the rest is shown so that its size is not a mystery.
 enum TemporaryFiles {
-    static let idle: TimeInterval = 24 * 3600
+    static let idle: TimeInterval = 7 * 24 * 3600
     static let smallestOffer: Int64 = 10 * 1024 * 1024
     static let smallestRemainder: Int64 = 100 * 1024 * 1024
     private static let levels = 5
@@ -51,14 +51,17 @@ enum TemporaryFiles {
             guard isIdle(node), isClean(node) else {
                 return (children[node.path] ?? []).reduce(0) { $0 + offer($1) }
             }
-            found.append(Finding(
+            var item = Finding(
                 path: node.path, displayName: "Временные файлы · " + node.name, category: "Временные файлы",
                 estimatedBytes: node.allocatedBytes, isApproximateSize: node.hasHardlinksDeduplicated,
                 risk: .review, source: .deterministicRule,
-                explanation: "Лежит во временной папке и не менялось больше суток.",
+                explanation: "Лежит во временной папке и не менялось больше недели.",
                 consequence: "Проверьте, что программа, создавшая файлы, закончила работу.",
                 action: .moveToTrash
-            ).matchingSnapshot(node.scannedIdentity))
+            ).matchingSnapshot(node.scannedIdentity)
+            let days = Freshness.days(since: node.newestChange ?? node.lastModified, now: now)
+            item.freshness = Freshness(days >= Freshness.recentDays ? .outdated : .unsure, "Не менялось \(days) дн.")
+            found.append(item)
             return node.allocatedBytes
         }
         for root in roots {
@@ -69,7 +72,7 @@ enum TemporaryFiles {
                     path: node.path, displayName: "Временные файлы · " + node.name, category: "Временные файлы",
                     estimatedBytes: rest, isApproximateSize: true, risk: .personal, source: .deterministicRule,
                     explanation: isIdle(node) ? "Внутри есть базы, ключи или репозитории."
-                        : "Часть файлов менялась за последние сутки, внутри могут быть базы, ключи или репозитории.",
+                        : "Часть файлов менялась за последнюю неделю, внутри могут быть базы, ключи или репозитории.",
                     consequence: "Закончите работу в программе, которая их создала, и повторите проверку.",
                     action: .moveToTrash, isBlockedBySafety: true))
             }
