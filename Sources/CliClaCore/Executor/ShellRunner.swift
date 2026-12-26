@@ -26,6 +26,10 @@ public enum ShellRunner {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
+        // Woken by the end of the process. Polling with a pause cost 50 ms per command, and a check of one file runs several.
+        let ended = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in ended.signal() }
+
         do {
             try process.run()
         } catch {
@@ -35,17 +39,13 @@ public enum ShellRunner {
         // Drain both streams while the child runs, even if its output exceeds the pipe buffer.
         let stdout = PipeReader(stdoutPipe.fileHandleForReading)
         let stderr = PipeReader(stderrPipe.fileHandleForReading)
-        let deadline = Date().addingTimeInterval(timeoutSeconds)
-        while process.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        if process.isRunning {
+        if ended.wait(timeout: .now() + timeoutSeconds) == .timedOut {
             // Return only when the command is really over: the caller reports the outcome and may start the next one.
             process.terminate()
-            let patience = Date().addingTimeInterval(3)
-            while process.isRunning && Date() < patience { Thread.sleep(forTimeInterval: 0.05) }
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-            process.waitUntilExit()
+            if ended.wait(timeout: .now() + 3) == .timedOut {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                ended.wait()
+            }
             return ShellOutput(exitCode: timedOut, stdout: "", stderr: "Timed out after \(timeoutSeconds)s")
         }
 

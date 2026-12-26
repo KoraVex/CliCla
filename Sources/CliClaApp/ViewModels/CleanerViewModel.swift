@@ -106,7 +106,13 @@ public final class CleanerViewModel {
     public var selectedSection: AppSection = .overview
     public var isScanning: Bool = false
     public var isAnalyzingAI: Bool = false
-    public var isCleaning: Bool = false
+    public var isCleaning: Bool = false {
+        didSet { if !isCleaning { cleaning = nil; cleaningToken = nil } }
+    }
+    /// What a long removal is doing now. nil for short ones.
+    struct CleaningProgress: Equatable { var checking: Bool; var fraction: Double; var detail = ""; var stopping = false }
+    var cleaning: CleaningProgress?
+    @ObservationIgnored private var cleaningToken: ScanCancellationToken?
     public var statusMessage: String = ""
     public var errorBanner: String?
 
@@ -694,7 +700,7 @@ public final class CleanerViewModel {
 
         let succeededIDs = Set(results.filter(\.succeeded).map(\.findingId))
         findings.removeAll { succeededIDs.contains($0.id) }
-        await refreshTrashSize()
+        Task { await refreshTrashSize() }
         statusMessage = actionSummary(results.filter(\.succeeded).map(\.action))
         isCleaning = false
     }
@@ -916,6 +922,28 @@ public final class CleanerViewModel {
         await inspectSpaceLens(path: spaceLensPath, refresh: true)
     }
 
+    func stopCleaning() {
+        cleaningToken?.cancel()
+        cleaning?.stopping = true
+    }
+
+    /// Moves a batch with visible progress. Stopping leaves the rest where it is.
+    private func moveBatch(_ findings: [Finding], token: ScanCancellationToken) async -> [CleanupItemResult] {
+        let total = findings.count
+        guard total > 0, !token.isCancelled else { return [] }
+        cleaning = CleaningProgress(checking: false, fraction: 0, detail: "0 / \(total)")
+        return await orchestrator.executor.execute(findings: findings, dryRun: false, token: token) { [weak self] done in
+            Task { @MainActor in self?.advance(token, checking: false, Double(done) / Double(total), "\(done) / \(total)") }
+        }
+    }
+
+    /// Reports arrive as separate tasks, so late ones and those of a finished batch are dropped.
+    private func advance(_ token: ScanCancellationToken, checking: Bool, _ fraction: Double, _ detail: String) {
+        guard cleaningToken === token, let now = cleaning, now.checking == checking, fraction > now.fraction else { return }
+        cleaning?.fraction = fraction
+        cleaning?.detail = detail
+    }
+
     func trashSimilar() async {
         let items = similar.selectedItems
         guard !isCleaning, !items.isEmpty, exclusionsReady() else { return }
@@ -923,27 +951,39 @@ public final class CleanerViewModel {
         defer { isCleaning = false }
         let groups = similar.groups
         let paths = Set(items.map(\.id))
-        guard await Task.detached(operation: { SimilarScan.canRemove(paths, from: groups) }).value else {
-            errorBanner = L10n.t("Файлы изменились после сравнения. Запустите поиск ещё раз.",
-                                 "Files changed since the comparison. Run it again.", lang: language)
-            return
-        }
-        let results = await orchestrator.executor.execute(findings: items.map {
-            Finding.manualTrash(path: $0.id, name: $0.url.lastPathComponent, category: "Похожие файлы", bytes: $0.bytes,
-                                explanation: "Выбрано вручную среди похожих файлов.", identity: $0.identity)
-        }, dryRun: false)
-        await finishManualTrash(results)
+        let token = ScanCancellationToken()
+        cleaningToken = token
+        cleaning = CleaningProgress(checking: true, fraction: 0)
+        let findings = await Task.detached(priority: .userInitiated) {
+            let good = SimilarScan.removable(paths, from: groups)
+            return items.filter { good.contains($0.id) }.map {
+                Finding.manualTrash(path: $0.id, name: $0.url.lastPathComponent, category: "Похожие файлы", bytes: $0.bytes,
+                                    explanation: "Выбрано вручную среди похожих файлов.", identity: $0.identity)
+            }
+        }.value
+        let results = await moveBatch(findings, token: token)
         similar.forget(Set(results.filter(\.succeeded).map(\.path)))
+        await finishManualTrash(results, changed: items.count - findings.count)
     }
 
     /// Manual screens have no result list of their own, so a refusal must be visible.
-    private func finishManualTrash(_ results: [CleanupItemResult]) async {
+    /// `changed` files were left out before the move because they differ from what was compared.
+    private func finishManualTrash(_ results: [CleanupItemResult], changed: Int = 0) async {
         lastCleanupResults = results
         auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
-        await refreshTrashSize()
+        // A large Trash takes long to measure, and nobody waits for that number here.
+        Task { await refreshTrashSize() }
         let failed = results.filter { !$0.succeeded }
-        errorBanner = failed.isEmpty ? nil : L10n.t("Не перенесено: \(failed.count). ", "Not moved: \(failed.count). ", lang: language)
-            + L10n.core(failed.first?.message ?? "", lang: language)
+        var notes = [String]()
+        if !failed.isEmpty {
+            notes.append(L10n.t("Не перенесено: \(failed.count). ", "Not moved: \(failed.count). ", lang: language)
+                + L10n.core(failed.first?.message ?? "", lang: language))
+        }
+        if changed > 0 {
+            notes.append(L10n.t("Пропущено: \(changed). Файлы изменились после поиска, запустите его ещё раз.",
+                                "Skipped: \(changed). These files changed after the search, run it again.", lang: language))
+        }
+        errorBanner = notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
     public func scanDuplicates() async {
@@ -962,28 +1002,29 @@ public final class CleanerViewModel {
     public func trashDuplicates(_ items: [DuplicateFileItem]) async {
         guard !isScanningDuplicates, !items.isEmpty, !isCleaning else { return }
         isCleaning = true
+        defer { isCleaning = false }
         let scanner = duplicatesScanner
         let groups = duplicateGroups
-        let valid = await Task.detached(priority: .userInitiated) {
-            scanner.canRemove(items, from: groups)
-        }.value
-        guard valid else {
-            isCleaning = false
-            errorBanner = L10n.t("Оставьте одну неизменённую копию в каждой группе и повторите поиск.",
-                                 "Keep one unchanged copy per group and scan again.", lang: language)
-            return
+        let token = ScanCancellationToken()
+        cleaningToken = token
+        cleaning = CleaningProgress(checking: true, fraction: 0)
+        let update: @Sendable (Int64, Int64) -> Void = { [weak self] done, total in
+            let detail = "\(ByteFormat.string(done)) / \(ByteFormat.string(total))"
+            Task { @MainActor in self?.advance(token, checking: true, Double(done) / Double(max(1, total)), detail) }
         }
-        let findingsList = duplicatesScanner.buildRemovalFindings(for: items, in: groups)
-        let results = await orchestrator.executor.execute(findings: findingsList, dryRun: false)
-        self.lastCleanupResults = results
-        self.auditHistory = await orchestrator.auditLogger.readHistory(limit: 200)
+        let findings = await Task.detached(priority: .userInitiated) {
+            scanner.buildRemovalFindings(for: scanner.removable(items, from: groups, token: token, progress: update), in: groups)
+        }.value
+        // Stopped while checking: nothing was moved and nothing is known about the files.
+        guard !token.isCancelled else { return }
+        let results = await moveBatch(findings, token: token)
         let removed = Set(results.filter(\.succeeded).map(\.path))
         duplicateGroups = duplicateGroups.compactMap { grp in
             let remaining = grp.files.filter { !removed.contains($0.path) }
             guard remaining.count > 1 else { return nil }
             return DuplicateGroup(sha256Hex: grp.sha256Hex, fileSizeBytes: grp.fileSizeBytes, files: remaining)
         }
-        isCleaning = false
+        await finishManualTrash(results, changed: items.count - findings.count)
     }
 
     public func scanLocalAIModels() async {

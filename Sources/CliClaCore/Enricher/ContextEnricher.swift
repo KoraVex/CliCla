@@ -158,10 +158,24 @@ public final class ContextEnricher: Sendable {
     }
 }
 
+/// Remembers for a moment that a checkout is clean and published, so a batch of files from one project
+/// does not repeat the same two slow questions for every file. What concerns the file itself is always asked again.
+final class RepositoryMemo {
+    static let lifetime: Duration = .seconds(2)
+    private var known: [String: (at: ContinuousClock.Instant, published: Bool)] = [:]
+
+    func isPublished(_ root: String, ask: () -> Bool) -> Bool {
+        if let last = known[root], last.at.duration(to: .now) < Self.lifetime { return last.published }
+        let answer = ask()
+        known[root] = (.now, answer)
+        return answer
+    }
+}
+
 extension ContextEnricher {
     /// An artifact can be inside a nested package or a worktree (.git is a file).
     /// Only ignored outputs of a clean, published checkout may be reviewed.
-    static func protectedByRepository(_ path: String) -> Bool {
+    static func protectedByRepository(_ path: String, memo: RepositoryMemo = RepositoryMemo()) -> Bool {
         var parent = (path as NSString).deletingLastPathComponent
         while !parent.isEmpty && parent != "/" {
             var info = stat()
@@ -175,10 +189,12 @@ extension ContextEnricher {
                 guard git(["check-ignore", "-q", "--", relative]).exitCode == 0 else { return true }
                 let tracked = git(["ls-files", "--", relative])
                 guard tracked.exitCode == 0, tracked.stdout.isEmpty else { return true }
-                let status = git(["status", "--porcelain"])
-                guard status.exitCode == 0, status.stdout.isEmpty else { return true }
-                let unpublished = git(["rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"])
-                return unpublished.exitCode != 0 || unpublished.stdout.trimmingCharacters(in: .whitespacesAndNewlines) != "0"
+                return !memo.isPublished(parent) {
+                    let status = git(["status", "--porcelain"])
+                    guard status.exitCode == 0, status.stdout.isEmpty else { return false }
+                    let unpublished = git(["rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"])
+                    return unpublished.exitCode == 0 && unpublished.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "0"
+                }
             }
             if errno != ENOENT { return true }
             parent = (parent as NSString).deletingLastPathComponent

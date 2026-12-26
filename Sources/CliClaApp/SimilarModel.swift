@@ -77,6 +77,12 @@ final class SimilarModel {
         selected.formUnion(group.copies)
     }
 
+    /// Everything except the suggested file, similar pictures and text versions included.
+    func selectRest(_ group: SimilarScan.Group) {
+        selected.remove(group.items[0].id)
+        selected.formUnion(group.items.dropFirst().map(\.id))
+    }
+
     func clear() { selected = [] }
 
     func forget(_ paths: Set<String>) {

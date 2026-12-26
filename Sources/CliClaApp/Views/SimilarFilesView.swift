@@ -32,23 +32,21 @@ struct SimilarFilesView: View {
                 if model.running {
                     NeoButton(title: t("Отменить", "Cancel"), icon: .close, compact: true) { model.cancel() }
                 } else {
-                    let copies = Set(model.groups.flatMap(\.copies))
-                    if !copies.isEmpty {
-                        NeoButton(title: t("Выбрать все копии (\(copies.count))", "Select all copies (\(copies.count))"), icon: .check, compact: true,
-                                  disabled: vm.isCleaning || copies.isSubset(of: model.selected)) { model.groups.forEach(model.selectCopies) }
-                            .help(t("Только проверенные копии. Похожие, но разные файлы отмечайте сами.", "Verified copies only. Pick similar but different files yourself."))
-                    }
                     NeoButton(title: t("Выбрать папку", "Choose folder"), icon: .folder, variant: .primary,
                               compact: true, disabled: vm.isCleaning) { choose() }
                 }
             }
             if model.running {
-                NeoLoading(title: model.verifying ? t("Проверяю совпадения…", "Verifying matches…") : t("Сравниваю файлы…", "Comparing files…"),
+                NeoLoading(title: model.verifying && model.total == 0
+                               ? t("macOS готовит распознавание текста. После обновления это занимает до минуты…",
+                                   "macOS is preparing text recognition. After an update this takes up to a minute…")
+                               : model.verifying ? t("Проверяю совпадения…", "Verifying matches…") : t("Сравниваю файлы…", "Comparing files…"),
                            detail: model.total > 0 ? "\(model.done) / \(model.total)" : (model.folder?.lastPathComponent ?? ""),
                            fraction: model.total > 0 ? Double(model.done) / Double(model.total) : nil)
             } else if let result = model.result, !result.groups.isEmpty {
+                selection
                 list(result)
-                if !model.selected.isEmpty { bar }
+                if vm.cleaning != nil { CleaningBar(vm: vm) } else if !model.selected.isEmpty { bar }
             } else {
                 empty
             }
@@ -56,11 +54,49 @@ struct SimilarFilesView: View {
         .neoConfirm(t("Перенести в Корзину?", "Move to Trash?"), isPresented: $confirming,
                     confirm: t("В Корзину (\(model.selected.count))", "Move to Trash (\(model.selected.count))"),
                     language: vm.language,
-                    message: t("Файлы похожи, но не одинаковы. В каждой группе останется хотя бы один. Из Корзины их можно вернуть.\n\n",
-                               "These files are similar, not identical. At least one stays in every group. You can restore them from Trash.\n\n")
-                        + model.selectedItems.map(\.url.lastPathComponent).joined(separator: "\n")) {
+                    message: warning) {
             Task { await vm.trashSimilar() }
         }
+    }
+
+    private var warning: String {
+        let items = model.selectedItems
+        let copies = Set(model.groups.flatMap(\.copies))
+        let unique = items.filter { !copies.contains($0.id) }.count
+        let names = items.prefix(100).map(\.url.lastPathComponent).joined(separator: "\n")
+        return (unique > 0
+            ? t("Из них \(unique) не копии: похожи, но отличаются от остающегося файла. ",
+                "\(unique) of them are not copies: they look alike but differ from the file that stays. ")
+            : t("Все выбранные файлы — проверенные копии. ", "All selected files are verified copies. "))
+            + t("В каждой группе останется хотя бы один файл. Из Корзины их можно вернуть.\n\n",
+                "At least one file stays in every group. You can restore them from Trash.\n\n")
+            + names + (items.count > 100 ? t("\n…и ещё \(items.count - 100)", "\n…and \(items.count - 100) more") : "")
+    }
+
+    /// Verified copies and everything alike are separate choices: the second one may hold unique pictures.
+    private var selection: some View {
+        let copies = Set(model.groups.flatMap(\.copies))
+        let rest = Set(model.groups.flatMap { $0.items.dropFirst().map(\.id) })
+        return HStack(spacing: 10) {
+            Text(t("Копий: \(copies.count) · похожих с отличиями: \(rest.subtracting(copies).count)",
+                   "Copies: \(copies.count) · similar with differences: \(rest.subtracting(copies).count)"))
+                .font(NeoTheme.heading(13).monospacedDigit())
+            Spacer()
+            if !copies.isEmpty {
+                NeoButton(title: t("Выбрать копии (\(copies.count))", "Select copies (\(copies.count))"), icon: .check, compact: true,
+                          disabled: vm.isCleaning || model.selected == copies) { model.clear(); model.groups.forEach(model.selectCopies) }
+                    .help(t("Только проверенные копии", "Verified copies only"))
+            }
+            if rest != copies {
+                NeoButton(title: t("Выбрать все похожие (\(rest.count))", "Select all similar (\(rest.count))"), icon: .check, compact: true,
+                          disabled: vm.isCleaning || model.selected == rest) { model.clear(); model.groups.forEach(model.selectRest) }
+                    .help(t("Всё, кроме первого файла в каждой группе. Среди похожих могут быть неповторимые кадры.",
+                            "Everything except the first file of each group. Similar pictures may be unique shots."))
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 8)
+        .background(NeoTheme.surfaceInset)
+        .overlay(alignment: .bottom) { Rectangle().fill(NeoTheme.border).frame(height: 1.5) }
     }
 
     private var bar: some View {
@@ -95,7 +131,11 @@ struct SimilarFilesView: View {
                                 Spacer()
                                 if !group.copies.isEmpty {
                                     NeoButton(title: t("Выбрать копии (\(group.copies.count))", "Select copies (\(group.copies.count))"),
-                                              icon: .check, compact: true) { model.selectCopies(group) }
+                                              icon: .check, compact: true, disabled: vm.isCleaning) { model.selectCopies(group) }
+                                }
+                                if group.copies.count < group.items.count - 1 {
+                                    NeoButton(title: t("Выбрать все, кроме первого", "Select all but the first"),
+                                              icon: .check, compact: true, disabled: vm.isCleaning) { model.selectRest(group) }
                                 }
                             }
                         }
@@ -106,13 +146,14 @@ struct SimilarFilesView: View {
     }
 
     private func badge(_ group: SimilarScan.Group) -> String {
+        if group.kind == .text, group.copies.count == group.items.count - 1 { return t("одинаковые тексты", "identical texts") }
         if group.kind == .text { return t("версии текста · от ", "text versions · from ") + "\(group.score)%" }
         if group.copies.count == group.items.count - 1 { return t("копии одного снимка", "copies of one picture") }
         return t("похожи, есть отличия", "similar, not identical")
     }
 
     private func note(_ group: SimilarScan.Group) -> String {
-        if group.kind == .text { return t("Тексты различаются. Сравните их перед удалением.", "The texts differ. Compare them before removing.") }
+        if group.kind == .text, group.copies.count < group.items.count - 1 { return t("Тексты различаются. Сравните их перед удалением.", "The texts differ. Compare them before removing.") }
         if group.copies.isEmpty { return t("Откройте снимки перед удалением: детали могут отличаться.", "Open the pictures before removing: details may differ.") }
         let bytes = group.items.filter { group.copies.contains($0.id) }.reduce(Int64(0)) { $0 + $1.bytes }
         return t("Копии: ", "Copies: ") + ByteFormat.string(bytes)

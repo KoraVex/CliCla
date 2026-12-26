@@ -51,12 +51,13 @@ public struct DuplicateGroup: Identifiable, Codable, Sendable, Hashable {
 
     /// Space that really returns after these files are gone.
     public func freedBytes(removing paths: Set<String>) -> Int64 {
+        // A set of clones returns its blocks only when none of its files is left.
+        let alive = Set(files.lazy.filter { !paths.contains($0.path) }.compactMap(\.cloneSet))
         var counted = Set<Int>()
         return files.reduce(0) { sum, file in
             guard paths.contains(file.path) else { return sum }
             guard let set = file.cloneSet else { return sum + file.diskBytes }
-            guard files.allSatisfy({ $0.cloneSet != set || paths.contains($0.path) }), counted.insert(set).inserted else { return sum }
-            return sum + file.diskBytes
+            return alive.contains(set) || !counted.insert(set).inserted ? sum : sum + file.diskBytes
         }
     }
 
@@ -104,8 +105,8 @@ public final class DuplicatesScanner: Sendable {
     public func scan(
         roots: [String] = DuplicatesScanner.defaultRoots,
         minBytes: Int64 = 1024 * 1024, // 1 MB default
-        maxDepth: Int = 8,
-        maxGroups: Int = 150,
+        maxDepth: Int = .max,
+        maxGroups: Int = .max,
         token: ScanCancellationToken? = nil
     ) -> [DuplicateGroup] {
         collect(roots: roots, minBytes: minBytes, maxDepth: maxDepth, maxGroups: maxGroups, extended: false, token: token)
@@ -251,12 +252,14 @@ public final class DuplicatesScanner: Sendable {
 
     /// The estimates add up to what the whole batch frees.
     public func buildRemovalFindings(for items: [DuplicateFileItem], in groups: [DuplicateGroup]) -> [Finding] {
-        var removed = Set<String>()
+        var home = [String: Int]()
+        for (index, group) in groups.enumerated() { for file in group.files { home[file.path] = index } }
+        var removed = [Int: Set<String>]()
         return items.map { item in
-            guard let group = groups.first(where: { $0.files.contains { $0.path == item.path } }) else { return buildRemovalFinding(for: item) }
-            let before = group.freedBytes(removing: removed)
-            removed.insert(item.path)
-            return buildRemovalFinding(for: item, freed: group.freedBytes(removing: removed) - before)
+            guard let index = home[item.path] else { return buildRemovalFinding(for: item) }
+            let before = groups[index].freedBytes(removing: removed[index] ?? [])
+            removed[index, default: []].insert(item.path)
+            return buildRemovalFinding(for: item, freed: groups[index].freedBytes(removing: removed[index] ?? []) - before)
         }
     }
 
@@ -285,22 +288,47 @@ public final class DuplicatesScanner: Sendable {
         digest(path: path, size: fileSize, sample: true)
     }
 
-    /// Recheck both the selected files and an independent retained copy before a batch.
+    /// All or nothing: every chosen file must pass `removable`.
     public func canRemove(_ items: [DuplicateFileItem], from groups: [DuplicateGroup]) -> Bool {
+        !items.isEmpty && Set(items.map(\.path)).count == items.count && removable(items, from: groups).count == items.count
+    }
+
+    /// Reads the chosen files and one copy that stays, and returns the files that are still true duplicates.
+    /// A changed file is left out alone. A group whose remaining copies all changed is left out whole.
+    /// `progress` gets the bytes read so far and the bytes to read.
+    public func removable(_ items: [DuplicateFileItem], from groups: [DuplicateGroup], token: ScanCancellationToken? = nil,
+                          progress: (@Sendable (Int64, Int64) -> Void)? = nil) -> [DuplicateFileItem] {
         let paths = Set(items.map(\.path))
-        guard !items.isEmpty, !items.contains(where: { $0.isReadOnly }), paths.count == items.count else { return false }
-        var checked = Set<String>()
-        for group in groups {
-            let selected = group.files.filter { paths.contains($0.path) }
-            guard !selected.isEmpty else { continue }
-            func unchanged(_ file: DuplicateFileItem) -> Bool {
-                Self.fullSHA256(path: file.path, expectedSize: group.fileSizeBytes) == group.sha256Hex
-            }
-            guard group.files.contains(where: { !$0.isReadOnly && !paths.contains($0.path) && unchanged($0) }),
-                  selected.allSatisfy(unchanged) else { return false }
-            checked.formUnion(selected.map(\.path))
+        let work = groups.compactMap { group -> (group: DuplicateGroup, chosen: [DuplicateFileItem], stay: [DuplicateFileItem])? in
+            let chosen = group.files.filter { !$0.isReadOnly && paths.contains($0.path) }
+            let stay = group.files.filter { !$0.isReadOnly && !paths.contains($0.path) }
+            return chosen.isEmpty || stay.isEmpty ? nil : (group, chosen, stay)
         }
-        return checked == paths
+        let total = work.reduce(Int64(0)) { $0 + $1.group.fileSizeBytes * Int64($1.chosen.count + 1) }
+
+        final class State: @unchecked Sendable {
+            private let lock = NSLock()
+            private var read: Int64 = 0
+            private(set) var good = Set<String>()
+            func add(_ bytes: Int64) -> Int64 { lock.withLock { read += bytes; return read } }
+            func keep(_ path: String) { lock.withLock { _ = good.insert(path) } }
+        }
+        let state = State()
+        DispatchQueue.concurrentPerform(iterations: work.count) { index in
+            let (group, chosen, stay) = work[index]
+            func unchanged(_ file: DuplicateFileItem) -> Bool {
+                if token?.isCancelled == true { return false }
+                return Self.fullSHA256(path: file.path, expectedSize: group.fileSizeBytes, token: token) == group.sha256Hex
+            }
+            let survives = stay.contains(where: unchanged)
+            progress?(state.add(group.fileSizeBytes), total)
+            for file in chosen {
+                if survives, unchanged(file) { state.keep(file.path) }
+                progress?(state.add(group.fileSizeBytes), total)
+            }
+        }
+        guard token?.isCancelled != true else { return [] }
+        return items.filter { state.good.contains($0.path) }
     }
 
     private static func fullSHA256(path: String, expectedSize: Int64, token: ScanCancellationToken? = nil) -> String? {

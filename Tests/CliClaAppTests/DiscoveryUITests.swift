@@ -48,7 +48,7 @@ final class DiscoveryUITests: XCTestCase {
         return url
     }
 
-    func testNearTextSkipsIdenticalIgnoredAndLinkedFiles() async throws {
+    func testNearTextJoinsIdenticalAndSkipsIgnoredAndLinkedFiles() async throws {
         let folder = try folder()
         let fm = FileManager.default
         let ignore = IgnoreListStore(filePath: folder.appendingPathComponent("ignore.json").path)
@@ -62,28 +62,49 @@ final class DiscoveryUITests: XCTestCase {
         _ = ignore.add(path: folder.appendingPathComponent("ignore.txt").path)
         let result = try await SimilarScan.run(folder, ignore: ignore)
         XCTAssertEqual(result.files, 4)
-        XCTAssertEqual(result.groups.map { $0.items.map(\.url.lastPathComponent) }, [["b.md", "a.txt"]])
+        XCTAssertEqual(result.groups.map { $0.items.map(\.url.lastPathComponent) }, [["b.md", "exact.txt", "a.txt"]])
         XCTAssertGreaterThanOrEqual(result.groups.first?.score ?? 0, 90)
         try await MainActor.run {
             let model = SimilarModel(result: result)
             let group = try XCTUnwrap(result.groups.first)
             model.selectCopies(group)
             XCTAssertTrue(model.selected.isEmpty, "Text versions differ, so bulk selection must skip them")
-            model.toggle(group.items[1], in: group)
+            model.selectRest(group)
+            XCTAssertEqual(model.selected, Set(group.items.dropFirst().map(\.id)), "Everything alike is chosen on request")
             model.toggle(group.items[0], in: group)
-            XCTAssertEqual(model.selected, [group.items[1].id], "One file of every group must stay")
-            model.forget([group.items[1].id])
+            XCTAssertFalse(model.selected.contains(group.id), "One file of every group must stay")
+            model.forget(model.selected)
             XCTAssertTrue(model.groups.isEmpty && model.selected.isEmpty)
         }
 
         let paths = Set(result.groups[0].items.map(\.id))
         XCTAssertFalse(SimilarScan.canRemove(paths, from: result.groups), "One file must stay")
         XCTAssertTrue(SimilarScan.canRemove([folder.path + "/a.txt"], from: result.groups))
+        // One changed file must not block the others.
+        try Data("changed".utf8).write(to: folder.appendingPathComponent("exact.txt"))
+        XCTAssertEqual(SimilarScan.removable([folder.path + "/a.txt", folder.path + "/exact.txt"], from: result.groups), [folder.path + "/a.txt"])
         try fm.removeItem(atPath: folder.path + "/b.md")
         XCTAssertFalse(SimilarScan.canRemove([folder.path + "/a.txt"], from: result.groups), "The kept file is gone")
 
         try Data("invalid".utf8).write(to: URL(fileURLWithPath: ignore.filePath))
         do { _ = try await SimilarScan.run(folder, ignore: ignore); XCTFail("Damaged exclusions must stop the scan") } catch {}
+    }
+
+    /// Files under 1 MB never reach the exact duplicates screen, so they must be offered here.
+    func testIdenticalFilesFormAGroupOfCopies() async throws {
+        let folder = try folder()
+        let text = Data((0..<80).map { "word" + String($0) }.joined(separator: " ").utf8)
+        for name in ["one.txt", "one copy.txt", "one copy 2.txt"] { try text.write(to: folder.appendingPathComponent(name)) }
+        let result = try await SimilarScan.run(folder, ignore: IgnoreListStore(filePath: folder.path + "/ignore.json"))
+        let group = try XCTUnwrap(result.groups.first)
+        XCTAssertEqual(result.groups.count, 1)
+        XCTAssertEqual(group.copies, Set(group.items.dropFirst().map(\.id)))
+        XCTAssertEqual(group.copies.count, 2)
+        await MainActor.run {
+            let model = SimilarModel(result: result)
+            model.selectCopies(group)
+            XCTAssertEqual(model.selected, group.copies)
+        }
     }
 
     /// Two text pages share the white background and layout style. The old 8×8 color average called them 97% similar.

@@ -24,8 +24,11 @@ public final class ActionExecutor: Sendable {
         self.ignoreStore = ignoreStore
     }
 
-    public func execute(findings: [Finding], dryRun: Bool) async -> [CleanupItemResult] {
-        await execute(findings: findings, dryRun: dryRun, snapshot: ContextEnricher().snapshotOpenFiles)
+    /// `progress` gets the number of finished items. After a cancellation the rest stay untouched and have no result.
+    public func execute(findings: [Finding], dryRun: Bool, token: ScanCancellationToken? = nil,
+                        progress: (@Sendable (Int) -> Void)? = nil) async -> [CleanupItemResult] {
+        await execute(findings: findings, dryRun: dryRun, token: token, progress: progress,
+                      snapshot: ContextEnricher().snapshotOpenFiles)
     }
 
     public func scheduledTrash(_ item: Finding, approvals: Set<String>, dryRun: Bool) async -> [CleanupItemResult] {
@@ -34,16 +37,29 @@ public final class ActionExecutor: Sendable {
     }
 
     func execute(findings: [Finding], dryRun: Bool, approvals: Set<String>? = nil,
+                 token: ScanCancellationToken? = nil, progress: (@Sendable (Int) -> Void)? = nil,
                  snapshot: () -> ContextEnricher.OpenFilesSnapshot) async -> [CleanupItemResult] {
         var results: [CleanupItemResult] = []
         var moved: [TrashRecord] = []
         let metrics = SystemMetricsCollector()
+        let repositories = RepositoryMemo()
+        // A move to the Trash can be undone and does not disturb a program that holds the file,
+        // so neighbours in a batch share one list for a second. Permanent removal always gets a fresh one.
+        var recent: (at: ContinuousClock.Instant, files: ContextEnricher.OpenFilesSnapshot)?
+        func openFiles(_ action: ActionKind) -> ContextEnricher.OpenFilesSnapshot {
+            if action == .moveToTrash, let recent, recent.at.duration(to: .now) < .seconds(1) { return recent.files }
+            let files = snapshot()
+            recent = (.now, files)
+            return files
+        }
         for raw in findings {
+            if token?.isCancelled == true { break }
             var finding = safetyGuard.enforce(on: raw)
             let outcome: (Bool, String)
             var receipt: TrashReceipt?
             var delta: Int64?
-            if let reason = rejection(for: &finding, snapshot: snapshot) {
+            let action = finding.action
+            if let reason = rejection(for: &finding, repositories: repositories, snapshot: { openFiles(action) }) {
                 outcome = (false, reason)
             } else if let approvals, !ScheduledCachePolicy.allows(finding, approvals: approvals, ignored: ignoreStore) {
                 outcome = (false, "Пропущено по условиям расписания.")
@@ -65,12 +81,19 @@ public final class ActionExecutor: Sendable {
                 actionDescription: finding.action.displayName, risk: finding.risk, source: finding.source,
                 estimatedBytes: result.estimatedBytes, succeeded: result.succeeded, message: result.message,
                 observedDelta: delta))
+            progress?(results.count)
+            // Receipts are kept on disk along the way: quitting in the middle must not lose the way back.
+            if moved.count >= 50 {
+                await trashHistory.record(moved)
+                moved = []
+            }
         }
         await trashHistory.record(moved)
         return results
     }
 
-    private func rejection(for finding: inout Finding, snapshot: () -> ContextEnricher.OpenFilesSnapshot) -> String? {
+    private func rejection(for finding: inout Finding, repositories: RepositoryMemo = RepositoryMemo(),
+                           snapshot: () -> ContextEnricher.OpenFilesSnapshot) -> String? {
         if finding.isBlockedBySafety { return finding.warnings.last ?? "Заблокировано SafetyGuard." }
         if ignoreStore.isIgnored(finding.path) { return "Действие затрагивает исключённый путь." }
         if safetyGuard.isSnapshotCommand(finding) { return nil }
@@ -90,7 +113,7 @@ public final class ActionExecutor: Sendable {
             finding.risk = .personal
             return "Объект изменился, содержит Git или недоступен для полной проверки."
         }
-        if ContextEnricher.protectedByRepository(finding.path) {
+        if ContextEnricher.protectedByRepository(finding.path, memo: repositories) {
             finding.risk = .personal
             return "Путь защищён Git. Проверьте индекс, локальные изменения и публикацию коммитов."
         }

@@ -1,5 +1,6 @@
 import Foundation
 import CliClaCore
+import CoreText
 import ImageIO
 import CryptoKit
 import Vision
@@ -55,18 +56,18 @@ enum SimilarScan {
     static func run(_ folder: URL, ignore: IgnoreListStore = IgnoreListStore(),
                     progress: @escaping @Sendable (Stage, Int, Int) -> Void = { _, _, _ in }) async throws -> Result {
         var result = Result()
-        let items = try await load(folder, ignore, &result) { progress(.reading, $0, $1) }
-        result.groups = try await checked(items) { progress(.verifying, $0, $1) }
+        let (items, twins) = try await load(folder, ignore, &result) { progress(.reading, $0, $1) }
+        result.groups = joined(try await checked(items) { progress(.verifying, $0, $1) }, items, twins)
         return result
     }
 
     static func items(_ folder: URL) async throws -> [Item] {
         var result = Result()
-        return try await load(folder, IgnoreListStore(), &result) { _, _ in }
+        return try await load(folder, IgnoreListStore(), &result) { _, _ in }.items
     }
 
     private static func load(_ folder: URL, _ ignore: IgnoreListStore, _ result: inout Result,
-                             _ progress: @Sendable (Int, Int) -> Void) async throws -> [Item] {
+                             _ progress: @Sendable (Int, Int) -> Void) async throws -> (items: [Item], twins: [String: [Item]]) {
         let files = try inventory(folder, ignore: ignore, result: &result)
         progress(0, files.count)
 
@@ -93,10 +94,38 @@ enum SimilarScan {
             }
         }
         result.files = found.count
-        // Byte-identical files belong to the exact duplicates screen.
-        found.sort { $0.0.url.path < $1.0.url.path }
-        var seen = Set<SHA256.Digest>()
-        return found.filter { seen.insert($0.1).inserted }.map(\.0)
+        // Byte-identical files need no comparison: one of them stands for all, the rest return in `joined`.
+        var same = [SHA256.Digest: [Item]]()
+        for (item, digest) in found { same[digest, default: []].append(item) }
+        var items = [Item](), twins = [String: [Item]]()
+        for set in same.values {
+            let set = set.sorted(by: better)
+            items.append(set[0])
+            if set.count > 1 { twins[set[0].id] = Array(set.dropFirst()) }
+        }
+        return (items.sorted { $0.url.path < $1.url.path }, twins)
+    }
+
+    /// Puts byte-identical files next to the one that was compared for them.
+    private static func joined(_ groups: [Group], _ items: [Item], _ twins: [String: [Item]]) -> [Group] {
+        guard !twins.isEmpty else { return groups }
+        var placed = Set<String>()
+        var out = groups.map { group -> Group in
+            var group = group
+            group.items = group.items.flatMap { item -> [Item] in
+                placed.insert(item.id)
+                let same = twins[item.id] ?? []
+                // Equal bytes repeat the verdict of their file. For the suggested file they are copies by definition.
+                if item.id == group.items[0].id || group.copies.contains(item.id) { group.copies.formUnion(same.map(\.id)) }
+                return [item] + same
+            }
+            return group
+        }
+        for item in items where !placed.contains(item.id) {
+            guard let same = twins[item.id] else { continue }
+            out.append(Group(items: [item] + same, score: 100, copies: Set(same.map(\.id))))
+        }
+        return out.sorted { $0.extraBytes == $1.extraBytes ? $0.id < $1.id : $0.extraBytes > $1.extraBytes }
     }
 
     /// Vision blocks its thread while it waits for its own work. On Swift's shared threads
@@ -463,6 +492,11 @@ enum SimilarScan {
             }
             if open.isEmpty { return groups }
             let total = known.count + open.count
+            if round == 1 {
+                // Zero of zero: waiting for macOS, nothing to count yet.
+                progress(0, 0)
+                try await reader.prepare()
+            }
             progress(known.count, total)
             try await withThrowingTaskGroup(of: (Pair, Verdict).self) { tasks in
                 var queue = open[...]
@@ -621,38 +655,82 @@ enum SimilarScan {
         return ok ? out : nil
     }
 
-    /// macOS prepares the text model once per app build, which can take a minute. Until then text counts
-    /// as unread, and unread text means a manual check, so waiting longer would not make results safer.
+    /// macOS prepares the text model once per app build, which can take a minute. Pictures compared meanwhile
+    /// would count as unread and real copies would lose their mark, so the comparison waits for the model first.
     private final class Reader: @unchecked Sendable {
+        private enum State { case idle, preparing, ready }
         private let lock = NSLock()
-        private var preparing = false
+        private var state = State.idle
+        private var stuck = 0
         private let queue = DispatchQueue(label: "CliCla.text", qos: .userInitiated, attributes: .concurrent)
 
+        /// Returns early when macOS never finishes. Text then stays unread, and unread text means a manual check.
+        func prepare() async throws {
+            let first = lock.withLock { () -> Bool in
+                guard state == .idle else { return false }
+                state = .preparing
+                return true
+            }
+            if first {
+                queue.async { [self] in
+                    // The recognition part loads only when there is something to read.
+                    let request = SimilarScan.textRequest()
+                    if let image = Self.sample() { try? VNImageRequestHandler(cgImage: image).perform([request]) }
+                    lock.withLock { state = .ready }
+                }
+            }
+            let deadline = ContinuousClock.now + .seconds(180)
+            while lock.withLock({ state != .ready }), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
+
+        private static func sample() -> CGImage? {
+            guard let c = CGContext(data: nil, width: 480, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+            c.setFillColor(gray: 1, alpha: 1)
+            c.fill(CGRect(x: 0, y: 0, width: 480, height: 120))
+            c.textPosition = CGPoint(x: 30, y: 40)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "Текст 123 Text", attributes: [
+                .font: CTFontCreateWithName("Helvetica" as CFString, 48, nil)])), c)
+            return c.makeImage()
+        }
+
         func perform(_ request: VNRecognizeTextRequest, on image: CGImage) -> Bool {
-            guard lock.withLock({ !preparing }) else { return false }
+            // A few pictures that never finish must not pile up threads. One slow picture spoils only its own pair.
+            guard lock.withLock({ state != .preparing && stuck < 8 }) else { return false }
             let done = DispatchSemaphore(value: 0)
             nonisolated(unsafe) let request = request
-            nonisolated(unsafe) var ok = false, finished = false
+            nonisolated(unsafe) var ok = false, finished = false, abandoned = false
             queue.async { [self] in
                 let read = (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil
-                lock.withLock { ok = read; finished = true; preparing = false }
+                lock.withLock {
+                    ok = read
+                    finished = true
+                    if abandoned { stuck -= 1 }
+                }
                 done.signal()
             }
-            _ = done.wait(timeout: .now() + 12)
+            _ = done.wait(timeout: .now() + 30)
             return lock.withLock {
-                if !finished { preparing = true }
+                if !finished { abandoned = true; stuck += 1 }
                 return finished && ok
             }
         }
     }
     private static let reader = Reader()
 
-    /// Words and numbers recognized on this Mac.
-    static func words(_ image: CGImage) -> [String: Int]? {
+    private static func textRequest() -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
         request.recognitionLanguages = ["ru-RU", "en-US"]
+        return request
+    }
+
+    /// Words and numbers recognized on this Mac.
+    static func words(_ image: CGImage) -> [String: Int]? {
+        let request = textRequest()
         guard reader.perform(request, on: image) else { return nil }
         var out = [String: Int]()
         for line in request.results ?? [] {
@@ -690,17 +768,17 @@ enum SimilarScan {
 
     // MARK: - Removal
 
-    /// Checked right before the move: at least one untouched file of every affected group stays.
-    static func canRemove(_ paths: Set<String>, from groups: [Group]) -> Bool {
-        var covered = Set<String>()
+    /// Checked right before the move: the chosen files that did not change, in groups where an untouched file stays.
+    static func removable(_ paths: Set<String>, from groups: [Group]) -> Set<String> {
+        var good = Set<String>()
         for group in groups {
             let chosen = group.items.filter { paths.contains($0.id) }
-            guard !chosen.isEmpty else { continue }
             func unchanged(_ item: Item) -> Bool { FileIdentity(path: item.id) == item.identity }
-            guard group.items.contains(where: { !paths.contains($0.id) && unchanged($0) }),
-                  chosen.allSatisfy(unchanged) else { return false }
-            covered.formUnion(chosen.map(\.id))
+            guard !chosen.isEmpty, group.items.contains(where: { !paths.contains($0.id) && unchanged($0) }) else { continue }
+            good.formUnion(chosen.filter(unchanged).map(\.id))
         }
-        return covered == paths
+        return good
     }
+
+    static func canRemove(_ paths: Set<String>, from groups: [Group]) -> Bool { removable(paths, from: groups) == paths }
 }

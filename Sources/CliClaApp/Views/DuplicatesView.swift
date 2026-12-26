@@ -127,7 +127,9 @@ struct DuplicatesView: View {
                     .padding(18)
                 }
             }
-            if !selectedItems.isEmpty {
+            if vm.cleaning != nil {
+                CleaningBar(vm: vm)
+            } else if !selectedItems.isEmpty {
                 NeoActionBar(title: t("Выбрано: \(selectedItems.count)", "Selected: \(selectedItems.count)"),
                              detail: ByteFormat.string(selectedBytes)) {
                     NeoButton(title: t("Снять выбор", "Clear"), compact: true) { selectedPaths.removeAll() }
@@ -142,7 +144,8 @@ struct DuplicatesView: View {
                        "This frees \(ByteFormat.string(selectedBytes)) once the Trash is emptied. One verified copy stays in every group. You can restore files from Trash.")) {
             Task {
                 await vm.trashDuplicates(selectedItems)
-                selectedPaths.removeAll()
+                // What was refused or not reached stays selected.
+                selectedPaths.formIntersection(vm.duplicateGroups.flatMap(\.files).map(\.path))
             }
         }
     }
