@@ -113,7 +113,11 @@ public final class ActionExecutor: Sendable {
             finding.risk = .personal
             return "Объект изменился, содержит Git или недоступен для полной проверки."
         }
-        if ContextEnricher.protectedByRepository(finding.path, memo: repositories) {
+        // The age is measured again here: work may have resumed since the scan.
+        let mayBeOldBuild = finding.source == .deterministicRule && finding.action == .moveToTrash
+        let path = finding.path
+        if ContextEnricher.protectedByRepository(path, memo: repositories,
+                                                 isOldBuild: { mayBeOldBuild && ProjectArtifactsScanner.isOldBuild(path) }) {
             finding.risk = .personal
             return "Путь защищён Git. Проверьте индекс, локальные изменения и публикацию коммитов."
         }

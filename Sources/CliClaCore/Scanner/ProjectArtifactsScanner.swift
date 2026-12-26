@@ -236,7 +236,7 @@ public final class ProjectArtifactsScanner: Sendable {
                 inactiveDays: inactiveDays,
                 activeProcesses: procs,
                 isProtected: measured.containsRepository || measured.inaccessibleCount > 0
-                    || ContextEnricher.protectedByRepository(cand.artifactPath),
+                    || ContextEnricher.protectedByRepository(cand.artifactPath, isOldBuild: { freshness.state == .outdated }),
                 hasLockfile: cand.locked,
                 freshness: freshness
             )
@@ -244,6 +244,17 @@ public final class ProjectArtifactsScanner: Sendable {
         }
 
         return collected.items.sorted { $0.allocatedBytes > $1.allocatedBytes }
+    }
+
+    /// A known build folder whose whole project has been left alone, by the same measure as in `scan`.
+    static func isOldBuild(_ path: String) -> Bool {
+        guard isArtifact(path), let node = DiskScanner().measurePath(path) else { return false }
+        let module = (path as NSString).deletingLastPathComponent, now = Date()
+        func days(_ date: Date) -> Int { Freshness.days(since: date, now: now) }
+        return freshness(processes: [],
+                         module: days(ProjectArtifactsScanner().projectLastActivityDate(projectPath: module, fallback: node.lastModified)),
+                         project: days(ProjectRegistry.lastActivity(ProjectIdentity.locate(module)?.root ?? module)),
+                         folder: days(node.newestChange ?? node.lastModified)).state == .outdated
     }
 
     static func freshness(processes: [String], module: Int, project: Int, folder: Int) -> Freshness {

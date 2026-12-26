@@ -126,7 +126,7 @@ struct ProjectArtifactsView: View {
                                                 )
                                             } else if rec.isProtected {
                                                 NeoTag(text: t("ЗАЩИЩЕНО", "PROTECTED"), color: NeoTheme.amber)
-                                                    .help(t("В проекте есть несохранённые в Git изменения или часть папки не читается. CliCla такое не удаляет.", "The project has changes not saved in Git, or part of the folder cannot be read. CliCla does not remove it."))
+                                                    .help(t("В проекте есть несохранённые в Git изменения, сборка недавняя, а коммиты не отправлены, или часть папки не читается. CliCla такое не удаляет.", "The project has changes not saved in Git, the build is recent and its commits are not pushed, or part of the folder cannot be read. CliCla does not remove it."))
                                             } else if let freshness = rec.freshness {
                                                 FreshnessTag(freshness: freshness, language: vm.language)
                                             }

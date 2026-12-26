@@ -161,6 +161,61 @@ final class FreshnessTests: XCTestCase {
         XCTAssertFalse(allows(.outdated, risk: .personal))
     }
 
+    /// Dates every file of the project and its Git folder, as if nobody touched it since.
+    private func age(_ folder: String, days: Double) throws {
+        let root = home + "/" + folder
+        for path in try [root] + fm.subpathsOfDirectory(atPath: root).map({ root + "/" + $0 }) {
+            try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-days * day)], ofItemAtPath: path)
+        }
+    }
+
+    func testUnpublishedCommitsCloseEverythingButAnOldBuild() async throws {
+        try write("app/package.json", "{}")
+        try write("app/.gitignore", "node_modules\nsecret-notes\n")
+        try write("app/node_modules/lib/index.js", megabytes: 1)
+        try write("app/secret-notes/a")
+        try git("app", "init", "-q")
+        try git("app", "add", ".")
+        try git("app", "commit", "-qm", "local only")
+        let build = home + "/app/node_modules"
+        let executor = ActionExecutor(auditLogger: AuditLogger(logFilePath: home + "/audit"))
+        func scanned() throws -> ProjectArtifactRecord {
+            try XCTUnwrap(ProjectArtifactsScanner().scan(roots: [home + "/app"], minBytes: 1).first)
+        }
+        func accepts(_ item: Finding) async -> Bool? {
+            await executor.execute(findings: [item], dryRun: true, snapshot: { .init(openPaths: [("/other", "test")]) }).first?.succeeded
+        }
+        XCTAssertTrue(try scanned().isProtected, "a fresh build")
+
+        try age("app", days: 90)
+        let old = try scanned()
+        XCTAssertFalse(old.isProtected)
+        XCTAssertTrue(old.allowsBulkSelection)
+        let item = ProjectArtifactsScanner().buildRemovalFinding(for: old)
+        let accepted = await accepts(item)
+        XCTAssertEqual(accepted, true)
+
+        for path in ["app/package.json", "app/secret-notes", "app/node_modules/lib"] {
+            let other = await accepts(finding(path))
+            XCTAssertEqual(other, false, path + " is not a build folder")
+        }
+        let permanent = await accepts(Finding(path: build, displayName: "x", category: "", estimatedBytes: 1, risk: .review,
+            source: .deterministicRule, explanation: "", consequence: "", action: .directUnlink))
+        XCTAssertEqual(permanent, false, "only the Trash")
+
+        try write("app/src/new.js")
+        let dirty = await accepts(item)
+        XCTAssertEqual(dirty, false, "unsaved work")
+        try git("app", "add", ".")
+        try git("app", "commit", "-qm", "work resumed")
+        let resumed = await accepts(item)
+        XCTAssertEqual(resumed, false, "the project came back to life after the scan")
+
+        try age("app", days: 90)
+        try write("app/draft.txt", daysAgo: 90)
+        XCTAssertTrue(try scanned().isProtected, "old unsaved edits still close it")
+    }
+
     func testBuildFoldersFollowTheWholeProject() {
         func state(_ processes: [String] = [], module: Int, project: Int, folder: Int = 500) -> Freshness.State {
             ProjectArtifactsScanner.freshness(processes: processes, module: module, project: project, folder: folder).state

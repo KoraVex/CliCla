@@ -162,10 +162,12 @@ public final class ContextEnricher: Sendable {
 /// does not repeat the same two slow questions for every file. What concerns the file itself is always asked again.
 final class RepositoryMemo {
     static let lifetime: Duration = .seconds(2)
-    private var known: [String: (at: ContinuousClock.Instant, published: Bool)] = [:]
+    /// Anything Git could not answer counts as unsaved.
+    enum State { case published, unpublished, unsaved }
+    private var known: [String: (at: ContinuousClock.Instant, state: State)] = [:]
 
-    func isPublished(_ root: String, ask: () -> Bool) -> Bool {
-        if let last = known[root], last.at.duration(to: .now) < Self.lifetime { return last.published }
+    func state(_ root: String, ask: () -> State) -> State {
+        if let last = known[root], last.at.duration(to: .now) < Self.lifetime { return last.state }
         let answer = ask()
         known[root] = (.now, answer)
         return answer
@@ -175,7 +177,10 @@ final class RepositoryMemo {
 extension ContextEnricher {
     /// An artifact can be inside a nested package or a worktree (.git is a file).
     /// Only ignored outputs of a clean, published checkout may be reviewed.
-    static func protectedByRepository(_ path: String, memo: RepositoryMemo = RepositoryMemo()) -> Bool {
+    /// `isOldBuild` is asked only when unpublished commits are the single objection: an ignored build folder
+    /// holds none of them, so an abandoned one may go. Unsaved edits close the path in any case.
+    static func protectedByRepository(_ path: String, memo: RepositoryMemo = RepositoryMemo(),
+                                      isOldBuild: () -> Bool = { false }) -> Bool {
         var parent = (path as NSString).deletingLastPathComponent
         while !parent.isEmpty && parent != "/" {
             var info = stat()
@@ -189,11 +194,18 @@ extension ContextEnricher {
                 guard git(["check-ignore", "-q", "--", relative]).exitCode == 0 else { return true }
                 let tracked = git(["ls-files", "--", relative])
                 guard tracked.exitCode == 0, tracked.stdout.isEmpty else { return true }
-                return !memo.isPublished(parent) {
+                let state = memo.state(parent) {
                     let status = git(["status", "--porcelain"])
-                    guard status.exitCode == 0, status.stdout.isEmpty else { return false }
+                    guard status.exitCode == 0, status.stdout.isEmpty else { return .unsaved }
                     let unpublished = git(["rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"])
-                    return unpublished.exitCode == 0 && unpublished.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "0"
+                    guard unpublished.exitCode == 0,
+                          let count = Int(unpublished.stdout.trimmingCharacters(in: .whitespacesAndNewlines)) else { return .unsaved }
+                    return count == 0 ? .published : .unpublished
+                }
+                switch state {
+                case .published: return false
+                case .unpublished: return !isOldBuild()
+                case .unsaved: return true
                 }
             }
             if errno != ENOENT { return true }
